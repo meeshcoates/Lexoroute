@@ -1,0 +1,10 @@
+[project]
+name = "etymology-map-backend"
+version = "0.1.0"
+description = "Etymology Map API — traces word roots via Wikidata SPARQL"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi[standard]>=0.136.1",
+    "httpx>=0.28.1",
+    "pydantic-settings>=2.14.0",
+]

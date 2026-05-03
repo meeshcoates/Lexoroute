@@ -1,0 +1,99 @@
+import { useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { SearchBar } from './components/SearchBar'
+import { EtymologyMap } from './components/EtymologyMap'
+import { EtymologyPanel } from './components/EtymologyPanel'
+import { SourceSelector } from './components/SourceSelector'
+import { useEtymology } from './hooks/useEtymology'
+import type { SourceId } from './api/etymology'
+import type { EtymologyNode } from './types/etymology'
+
+const queryClient = new QueryClient()
+
+function EtymologyApp() {
+  const [searchWord, setSearchWord] = useState<string | null>(null)
+  const [source, setSource] = useState<SourceId>('combined')
+  const { data, isLoading, error } = useEtymology(searchWord, source)
+
+  return (
+    <div className="flex flex-col h-dvh bg-[#0D1211]">
+      {/* Header */}
+      <header className="shrink-0 px-4 py-3 border-b border-[#30403A] bg-[#121A18]/85 backdrop-blur z-10">
+        <div className="max-w-2xl mx-auto flex flex-col gap-2">
+          <div className="flex items-baseline justify-between">
+            <div className="flex items-baseline gap-3">
+              <h1 className="text-xl font-semibold text-[#F1ECE2] tracking-tight">Etymology Map</h1>
+              <span className="text-[#78867D] text-sm">trace a word through history</span>
+            </div>
+            <SourceSelector value={source} onChange={setSource} />
+          </div>
+          <SearchBar onSearch={setSearchWord} loading={isLoading} />
+        </div>
+      </header>
+
+      {/* Status bar */}
+      {(error || data) && (
+        <div className="shrink-0 px-4 py-1.5 text-sm border-b border-[#30403A]/70 bg-[#121A18]">
+          {error && (
+            <p className="text-[#D06F61]">{(error as Error).message}</p>
+          )}
+          {data && (
+            <p className="text-[#B9C2B8]">
+              <span className="text-[#F1ECE2] font-medium">{data.word}</span>
+              {' — '}
+              {data.node_count} form{data.node_count !== 1 ? 's' : ''} across{' '}
+              {countLanguages(data.root)} language{countLanguages(data.root) !== 1 ? 's' : ''}
+              {' · rooted in '}
+              <span className="text-[#D0A06B]">{data.root.language}</span>
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Map area */}
+      <div className="flex-1 relative">
+        <EtymologyMap root={data?.root ?? null} />
+        <EmptyState loading={isLoading} searched={!!searchWord} />
+        {data && <EtymologyPanel root={data.root} />}
+      </div>
+    </div>
+  )
+}
+
+function EmptyState({ loading, searched }: { loading: boolean; searched: boolean }) {
+  if (loading) {
+    return (
+      <div className="absolute inset-0 flex items-center justify-center text-[#B9C2B8] pointer-events-none">
+        <div className="text-center">
+          <div className="w-8 h-8 border-2 border-[#3BAF95] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <p>Querying sources…</p>
+          <p className="text-xs mt-1 text-[#78867D]">This can take 5–15 seconds</p>
+        </div>
+      </div>
+    )
+  }
+  if (searched) return null
+  return (
+    <div className="absolute inset-0 flex items-center justify-center text-[#78867D] pointer-events-none select-none">
+      <p className="text-lg">Search for a word to trace its etymology</p>
+    </div>
+  )
+}
+
+function countLanguages(node: EtymologyNode): number {
+  const langs = new Set<string>()
+  function walk(n: EtymologyNode) {
+    langs.add(n.language_qid)
+    n.children.forEach(walk)
+  }
+  walk(node)
+  return langs.size
+}
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <EtymologyApp />
+    </QueryClientProvider>
+  )
+}

@@ -1,0 +1,30 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# build outputs
+dist/
+build/
+*.egg-info/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# venv
+.venv/
+venv/
+
+# editor / OS
+.vscode/settings.json
+.DS_Store
+Thumbs.db
+
+# Claude internal
+.claude/
