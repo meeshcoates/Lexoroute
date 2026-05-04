@@ -1,10 +1,9 @@
 import type { SourceId } from '../api/etymology'
 
-const SOURCES: { id: SourceId; label: string; ai?: boolean }[] = [
+const DATA_SOURCES: { id: SourceId; label: string }[] = [
   { id: 'combined', label: 'Combined' },
   { id: 'wikidata', label: 'Wikidata' },
   { id: 'wiktionary', label: 'Wiktionary' },
-  { id: 'llm', label: 'AI', ai: true },
 ]
 
 interface Props {
@@ -14,22 +13,34 @@ interface Props {
 
 export function SourceSelector({ value, onChange }: Props) {
   return (
-    <div className="flex gap-0.5 p-0.5 rounded-lg bg-[#1D2925] border border-[#30403A]">
-      {SOURCES.map(s => (
-        <button
-          key={s.id}
-          onClick={() => onChange(s.id)}
-          className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-            value === s.id
-              ? s.ai
-                ? 'bg-[#7C5CBF] text-[#F1ECE2]'
-                : 'bg-[#3BAF95] text-[#07110F]'
-              : 'text-[#78867D] hover:text-[#B9C2B8]'
-          }`}
-        >
-          {s.label}
-        </button>
-      ))}
+    <div className="flex items-center gap-2">
+      <div className="flex gap-0.5 p-0.5 rounded-lg bg-[#1D2925] border border-[#30403A]">
+        {DATA_SOURCES.map(s => (
+          <button
+            key={s.id}
+            onClick={() => onChange(s.id)}
+            className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+              value === s.id
+                ? 'bg-[#3BAF95] text-[#07110F]'
+                : 'text-[#78867D] hover:text-[#B9C2B8]'
+            }`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+
+      <button
+        onClick={() => onChange('llm')}
+        className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+          value === 'llm'
+            ? 'bg-[#7C5CBF] border-[#9B7FD4] text-[#F1ECE2]'
+            : 'bg-[#1D1830] border-[#3D2E5A] text-[#A98FD8] hover:bg-[#251D40] hover:border-[#7C5CBF]'
+        }`}
+      >
+        <span className="text-[11px] leading-none">✦</span>
+        AI
+      </button>
     </div>
   )
 }

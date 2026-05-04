@@ -75,6 +75,7 @@ const ARROW_MAPPING = {
 }
 
 interface ArrowMarker { position: [number, number]; angle: number }
+interface StackedPos { position: [number, number]; count: number }
 
 // One arrow per edge, placed at the 2/3 mark, rotated to match travel direction.
 // Bearing is computed in isometric space to stay accurate at high latitudes.
@@ -150,7 +151,7 @@ function PauseIcon() {
   )
 }
 
-interface TooltipState { node: EtymologyNode; x: number; y: number }
+interface TooltipState { nodes: EtymologyNode[]; x: number; y: number }
 interface Props { root: EtymologyNode | null }
 
 export function EtymologyMap({ root }: Props) {
@@ -240,6 +241,15 @@ export function EtymologyMap({ root }: Props) {
     [visibleEdges],
   )
 
+  const visibleStackedPositions = useMemo((): StackedPos[] => {
+    const acc: Record<string, { position: [number, number]; count: number }> = {}
+    for (const n of visibleNodes) {
+      const key = `${n.position[0].toFixed(1)},${n.position[1].toFixed(1)}`
+      if (acc[key]) { acc[key].count++ } else { acc[key] = { position: n.position, count: 1 } }
+    }
+    return Object.values(acc).filter(e => e.count > 1)
+  }, [visibleNodes])
+
   const mapView = useMemo(() => new MapView({ repeat: true }), [])
 
   // Fly to fit all nodes when etymology data changes
@@ -301,12 +311,32 @@ export function EtymologyMap({ root }: Props) {
     ? [{ position: positionOnPath(activeEdge.path, edgeProgress) }]
     : []
 
+  const nodesByPosition = useMemo(() => {
+    const acc: Record<string, EtymologyNode[]> = {}
+    for (const n of visibleNodes) {
+      const key = `${n.position[0].toFixed(1)},${n.position[1].toFixed(1)}`
+      ;(acc[key] ??= []).push(n.node)
+    }
+    return acc
+  }, [visibleNodes])
+
   const onHover = useCallback((info: PickingInfo) => {
     const flat = info.object as FlatNode | undefined
-    setTooltip(flat ? { node: flat.node, x: info.x, y: info.y } : null)
-  }, [])
+    if (!flat) { setTooltip(null); return }
+    const key = `${flat.position[0].toFixed(1)},${flat.position[1].toFixed(1)}`
+    setTooltip({ nodes: nodesByPosition[key] ?? [flat.node], x: info.x, y: info.y })
+  }, [nodesByPosition])
 
-  const eraNodes = visibleNodes.filter(n => n.node.era !== null)
+  // One era label per geographic position, showing the oldest era at that location
+  const eraNodes = useMemo(() => {
+    const oldest: Record<string, FlatNode> = {}
+    for (const n of visibleNodes) {
+      if (n.node.era === null) continue
+      const key = `${n.position[0].toFixed(1)},${n.position[1].toFixed(1)}`
+      if (!oldest[key] || n.node.era < oldest[key].node.era!) oldest[key] = n
+    }
+    return Object.values(oldest)
+  }, [visibleNodes])
 
   const layers = [
     new PathLayer({
@@ -340,6 +370,18 @@ export function EtymologyMap({ root }: Props) {
       stroked: true,
     }),
     new ScatterplotLayer({
+      id: 'etymology-stack-rings',
+      data: visibleStackedPositions,
+      getPosition: (d: StackedPos) => d.position,
+      getRadius: 13,
+      radiusUnits: 'pixels',
+      getFillColor: [0, 0, 0, 0],
+      getLineColor: [59, 175, 149, 90],
+      lineWidthMinPixels: 1.5,
+      stroked: true,
+      pickable: false,
+    }),
+    new ScatterplotLayer({
       id: 'etymology-nodes',
       data: visibleNodes,
       getPosition: (d: FlatNode) => d.position,
@@ -351,6 +393,17 @@ export function EtymologyMap({ root }: Props) {
       stroked: true,
       pickable: true,
       onHover,
+    }),
+    new TextLayer({
+      id: 'etymology-stack-counts',
+      data: visibleStackedPositions,
+      getPosition: (d: StackedPos) => d.position,
+      getText: (d: StackedPos) => String(d.count),
+      getPixelOffset: [0, 0],
+      getSize: 8,
+      getColor: [14, 24, 20, 255],
+      getTextAnchor: 'middle',
+      getAlignmentBaseline: 'center',
     }),
     new TextLayer({
       id: 'etymology-era-labels',
@@ -386,7 +439,7 @@ export function EtymologyMap({ root }: Props) {
       </DeckGL>
 
       {tooltip && (
-        <WordTooltip node={tooltip.node} x={tooltip.x} y={tooltip.y} />
+        <WordTooltip nodes={tooltip.nodes} x={tooltip.x} y={tooltip.y} />
       )}
 
       {eraRange && (
