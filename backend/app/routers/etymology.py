@@ -28,8 +28,15 @@ def _is_non_llm_request(request: Request) -> bool:
     return request.query_params.get("source", "combined") != "llm"
 
 
+def _is_llm_request(request: Request) -> bool:
+    return request.query_params.get("source", "combined") == "llm"
+
+
 @router.get("/etymology", response_model=EtymologyResponse)
-@limiter.limit(settings.rate_limit_api)
+@limiter.limit(
+    settings.rate_limit_api,
+    exempt_when=_is_llm_request,
+)
 @limiter.limit(
     settings.rate_limit_ai,
     error_message="AI lookup rate limit exceeded. Please try again shortly.",
