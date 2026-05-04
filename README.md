@@ -17,18 +17,33 @@
 
 Trace the journey of a word through history. Lexoroute visualises the etymological chain of any word as an interactive geographic map — each node is a language, each edge is a borrowing or derivation, and the path curves across continents and centuries.
 
-![dark map with green nodes and gold arcs connecting word origins across Europe, the Middle East, and Asia]
+## Demo
+
+Public deployment: [https://lexoroute-latest.onrender.com/](https://lexoroute-latest.onrender.com/)
+
+
+![Lexoroute demo screenshot](./image.png)
 
 ## Table of contents
 
-- [Quickstart](#quickstart)
-- [Features](#features)
-- [Tech stack](#tech-stack)
-- [Getting started](#getting-started)
-- [API](#api)
-- [Project structure](#project-structure)
-- [Data sources](#data-sources)
-- [License](#license)
+- [Lexoroute](#lexoroute)
+  - [Demo](#demo)
+  - [Table of contents](#table-of-contents)
+  - [Quickstart](#quickstart)
+  - [Features](#features)
+  - [Tech stack](#tech-stack)
+  - [Getting started](#getting-started)
+    - [Prerequisites](#prerequisites)
+    - [1. Backend](#1-backend)
+    - [2. Frontend](#2-frontend)
+    - [Production build](#production-build)
+    - [Docker](#docker)
+    - [Deploy to Render from Docker Hub](#deploy-to-render-from-docker-hub)
+  - [API](#api)
+    - [`GET /api/etymology`](#get-apietymology)
+  - [Project structure](#project-structure)
+  - [Data sources](#data-sources)
+  - [License](#license)
 
 ## Quickstart
 
