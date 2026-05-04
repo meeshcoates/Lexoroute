@@ -2,6 +2,19 @@
 
 # Lexoroute
 
+<p align="center">
+  <strong>Trace the journey of a word through history.</strong><br />
+  Interactive etymology maps powered by FastAPI, React, Wikidata, Wiktionary, and AI-assisted storytelling.
+</p>
+
+<p align="center">
+  <img alt="Python 3.14+" src="https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white" />
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white" />
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white" />
+  <img alt="Vite" src="https://img.shields.io/badge/Vite-Frontend-646CFF?logo=vite&logoColor=white" />
+  <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-A31F34" />
+</p>
+
 Trace the journey of a word through history. Lexoroute visualises the etymological chain of any word as an interactive geographic map — each node is a language, each edge is a borrowing or derivation, and the path curves across continents and centuries.
 
 ![dark map with green nodes and gold arcs connecting word origins across Europe, the Middle East, and Asia]
@@ -211,4 +224,4 @@ Lexoroute/
 
 ## License
 
-MIT
+This project is available under the **MIT License**.
