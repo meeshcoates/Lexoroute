@@ -24,8 +24,17 @@ if settings.openai_api_key:
     _llm_source = LLMSource(api_key=settings.openai_api_key, model=settings.openai_model)
 
 
+def _is_non_llm_request(request: Request) -> bool:
+    return request.query_params.get("source", "combined") != "llm"
+
+
 @router.get("/etymology", response_model=EtymologyResponse)
 @limiter.limit(settings.rate_limit_api)
+@limiter.limit(
+    settings.rate_limit_ai,
+    error_message="AI lookup rate limit exceeded. Please try again shortly.",
+    exempt_when=_is_non_llm_request,
+)
 async def etymology(
     request: Request,
     word: str = Query(..., min_length=1, max_length=100),
