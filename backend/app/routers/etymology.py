@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 import httpx
 
 from app.config import settings
+from app.limiter import limiter
 from app.models.etymology import EtymologyResponse
 from app.services.etymology_service import get_etymology
 from app.services.sources.combined import CombinedSource
@@ -24,11 +25,15 @@ if settings.openai_api_key:
 
 
 @router.get("/etymology", response_model=EtymologyResponse)
+@limiter.limit(settings.rate_limit_api)
 async def etymology(
+    request: Request,
     word: str = Query(..., min_length=1, max_length=100),
     lang: str = Query(default="en", min_length=2, max_length=10),
     source: str = Query(default="combined", pattern="^(combined|wikidata|wiktionary|llm)$"),
 ) -> EtymologyResponse:
+    if source == "llm" and len(word.strip()) > 50:
+        raise HTTPException(status_code=422, detail="Word must be 50 characters or fewer for AI lookup")
     if source == "llm":
         if _llm_source is None:
             raise HTTPException(status_code=503, detail="LLM source not configured (add OPENAI_API_KEY to .env)")
