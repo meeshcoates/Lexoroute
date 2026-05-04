@@ -31,6 +31,14 @@ function EtymologyApp() {
         </div>
       </header>
 
+      {/* AI warning */}
+      {source === 'llm' && (
+        <div className="shrink-0 px-4 py-1.5 text-xs border-b border-[#3D2E5A]/70 bg-[#1E1530] text-[#A98FD8] flex items-center gap-1.5">
+          <span className="opacity-70">⚠</span>
+          AI-generated — etymology may be inaccurate or fabricated. Verify with primary sources.
+        </div>
+      )}
+
       {/* Status bar */}
       {(error || data) && (
         <div className="shrink-0 px-4 py-1.5 text-sm border-b border-[#30403A]/70 bg-[#121A18]">
@@ -38,14 +46,19 @@ function EtymologyApp() {
             <p className="text-[#D06F61]">{(error as Error).message}</p>
           )}
           {data && (
-            <p className="text-[#B9C2B8]">
-              <span className="text-[#F1ECE2] font-medium">{data.word}</span>
-              {' — '}
-              {data.node_count} form{data.node_count !== 1 ? 's' : ''} across{' '}
-              {countLanguages(data.root)} language{countLanguages(data.root) !== 1 ? 's' : ''}
-              {' · rooted in '}
-              <span className="text-[#D0A06B]">{data.root.language}</span>
-            </p>
+            <div>
+              <p className="text-[#B9C2B8]">
+                <span className="text-[#F1ECE2] font-medium">{data.word}</span>
+                {' — '}
+                {data.node_count} form{data.node_count !== 1 ? 's' : ''} across{' '}
+                {countLanguages(data.root)} language{countLanguages(data.root) !== 1 ? 's' : ''}
+                {' · rooted in '}
+                <span className="text-[#D0A06B]">{data.root.language}</span>
+              </p>
+              {data.story && (
+                <p className="text-[#78867D] text-xs mt-0.5 italic">{data.story}</p>
+              )}
+            </div>
           )}
         </div>
       )}

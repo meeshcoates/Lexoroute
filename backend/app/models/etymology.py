@@ -19,12 +19,14 @@ class EtymologyNode(BaseModel):
     era: int | None
     source: str
     children: list[EtymologyNode] = []
+    historical_note: str | None = None
 
 
 class EtymologyResponse(BaseModel):
     word: str
     root: EtymologyNode
     node_count: int
+    story: str | None = None
 
 
 EtymologyNode.model_rebuild()

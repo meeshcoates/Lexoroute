@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     sparql_endpoint: str = "https://query.wikidata.org/sparql"
     sparql_timeout: float = 55.0
     cache_ttl: int = 3600
+    openai_api_key: str | None = None
+    openai_model: str = "gpt-5.5"
 
 
 settings = Settings()

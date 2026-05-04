@@ -1,6 +1,6 @@
 import type { EtymologyResponse } from '../types/etymology'
 
-export type SourceId = 'combined' | 'wikidata' | 'wiktionary'
+export type SourceId = 'combined' | 'wikidata' | 'wiktionary' | 'llm'
 
 export async function fetchEtymology(
   word: string,

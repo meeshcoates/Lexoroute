@@ -1,9 +1,10 @@
 import type { SourceId } from '../api/etymology'
 
-const SOURCES: { id: SourceId; label: string }[] = [
+const SOURCES: { id: SourceId; label: string; ai?: boolean }[] = [
   { id: 'combined', label: 'Combined' },
   { id: 'wikidata', label: 'Wikidata' },
   { id: 'wiktionary', label: 'Wiktionary' },
+  { id: 'llm', label: 'AI', ai: true },
 ]
 
 interface Props {
@@ -20,7 +21,9 @@ export function SourceSelector({ value, onChange }: Props) {
           onClick={() => onChange(s.id)}
           className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
             value === s.id
-              ? 'bg-[#3BAF95] text-[#07110F]'
+              ? s.ai
+                ? 'bg-[#7C5CBF] text-[#F1ECE2]'
+                : 'bg-[#3BAF95] text-[#07110F]'
               : 'text-[#78867D] hover:text-[#B9C2B8]'
           }`}
         >

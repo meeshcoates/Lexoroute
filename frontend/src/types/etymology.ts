@@ -7,10 +7,12 @@ export interface EtymologyNode {
   era: number | null
   source: string
   children: EtymologyNode[]
+  historical_note?: string
 }
 
 export interface EtymologyResponse {
   word: string
   root: EtymologyNode
   node_count: number
+  story?: string
 }
