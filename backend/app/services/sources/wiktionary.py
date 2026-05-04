@@ -59,6 +59,9 @@ _cache: dict[str, tuple[float, str | None]] = {}
 def _clean_lemma(raw: str) -> str:
     lemma = _WIKILINK_RE.sub(r"\1", raw)  # [[word|display]] → display
     lemma = lemma.lstrip("*").strip()
+    lemma = lemma.strip("[]")
+    lemma = lemma.split("|", 1)[-1]
+    lemma = lemma.strip(" ,.;:")
     return lemma or raw.lstrip("*").strip()
 
 
@@ -75,7 +78,7 @@ async def _fetch_wikitext(word: str) -> str | None:
             resp = await client.get(
                 WIKTIONARY_API,
                 params={"action": "parse", "page": word, "prop": "wikitext", "format": "json"},
-                headers={"User-Agent": "EtymologyMap/1.0"},
+                headers={"User-Agent": settings.wikimedia_user_agent},
             )
         except httpx.TimeoutException:
             logger.warning("Wiktionary request timed out for '%s'", word)

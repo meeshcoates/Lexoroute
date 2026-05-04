@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     cache_ttl: int = 3600
     openai_api_key: str | None = None
     openai_model: str = "gpt-5.5"
+    wikimedia_user_agent: str = "Lexoroute/0.1 (https://lexoroute-latest.onrender.com)"
 
 
 settings = Settings()

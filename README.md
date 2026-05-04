@@ -69,6 +69,45 @@ cd frontend
 npm run build     # outputs to frontend/dist/
 ```
 
+### Docker
+
+Build the full app as a single production image:
+
+```bash
+docker build --platform linux/amd64 -t <dockerhub-username>/lexoroute:latest .
+```
+
+Run it locally:
+
+```bash
+docker run --rm -p 8000:8000 --env PORT=8000 <dockerhub-username>/lexoroute:latest
+```
+
+Open `http://localhost:8000`. The FastAPI backend serves `/api/*`, and the built Vite app is served from the same origin.
+
+Push to Docker Hub:
+
+```bash
+docker login
+docker push <dockerhub-username>/lexoroute:latest
+```
+
+### Deploy to Render from Docker Hub
+
+1. In Render, create a new **Web Service**.
+2. Under **Source Code**, choose **Existing Image**.
+3. Use this image URL:
+
+```text
+docker.io/<dockerhub-username>/lexoroute:latest
+```
+
+4. If the Docker Hub repository is private, add Docker Hub registry credentials in Render.
+5. Set any runtime environment variables you need, such as `OPENAI_API_KEY`, `OPENAI_MODEL`, `SPARQL_TIMEOUT`, or `CACHE_TTL`.
+6. Deploy the service. The container command uses Render's `PORT` automatically.
+
+For image-backed services, Render does not automatically redeploy just because `latest` changes in Docker Hub. Trigger a manual deploy in Render after each push, or configure a deploy hook.
+
 ---
 
 ## API
