@@ -19,6 +19,36 @@ Trace the journey of a word through history. Lexoroute visualises the etymologic
 
 ![dark map with green nodes and gold arcs connecting word origins across Europe, the Middle East, and Asia]
 
+## Table of contents
+
+- [Quickstart](#quickstart)
+- [Features](#features)
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+- [API](#api)
+- [Project structure](#project-structure)
+- [Data sources](#data-sources)
+- [License](#license)
+
+## Quickstart
+
+Want the shortest path to a running local setup?
+
+```bash
+# Terminal 1
+cd backend
+uv run python -m uvicorn app.main:app --reload --reload-dir app
+
+# Terminal 2
+cd frontend
+npm install
+npm run dev
+```
+
+Then open `http://127.0.0.1:5173`.
+
+For environment variables, Windows-specific notes, Docker, and deployment details, see [Getting started](#getting-started).
+
 ## Features
 
 - Search any word and see its root languages plotted on a world map
