@@ -11,7 +11,9 @@ Trace the journey of a word through history. Lexoroute visualises the etymologic
 - Directed arrowheads show the direction of linguistic borrowing
 - Era labels (BCE / CE) mark historical attestation
 - Three data sources: **Wikidata SPARQL**, **Wiktionary**, or both combined
-- Hover tooltips with language name, word form, and era
+- **AI source** — GPT-powered etymology with vivid historical notes and a word-journey story (requires OpenAI key)
+- Hover tooltips show all nodes at a stacked position (multiple languages that share the same map location)
+- Stack indicator on dots when multiple nodes share coordinates
 - Side panel with the full etymology tree
 - Auto-flies to fit all nodes when results load
 
@@ -50,6 +52,12 @@ CORS_ORIGINS=["http://localhost:5173"]
 SPARQL_ENDPOINT=https://query.wikidata.org/sparql
 SPARQL_TIMEOUT=55.0
 CACHE_TTL=3600
+# Optional — enables the AI source
+OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-5.5
+# Rate limiting (slowapi, per IP)
+RATE_LIMIT_API=30/minute
+RATE_LIMIT_AI=5/minute
 ```
 
 ### 2. Frontend
@@ -118,7 +126,7 @@ For image-backed services, Render does not automatically redeploy just because `
 |---|---|---|---|
 | `word` | string | required | Word to trace (1–100 chars) |
 | `lang` | string | `en` | BCP-47 language code (`en`, `fr`, `de`, `es`, …) |
-| `source` | string | `combined` | `wikidata` · `wiktionary` · `combined` |
+| `source` | string | `combined` | `wikidata` · `wiktionary` · `combined` · `llm` |
 
 **Response**
 
@@ -143,7 +151,10 @@ For image-backed services, Render does not automatically redeploy just because `
 |---|---|
 | 404 | No etymology found for the word |
 | 408 | Wikidata SPARQL timed out |
+| 422 | Word too long for AI source (max 50 chars) |
+| 429 | Rate limit exceeded |
 | 502 | Upstream API error |
+| 503 | AI source not configured (no `OPENAI_API_KEY`) |
 
 ---
 
@@ -153,15 +164,16 @@ For image-backed services, Render does not automatically redeploy just because `
 Lexoroute/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py                 # FastAPI app, CORS, router registration
+│   │   ├── main.py                 # FastAPI app, CORS, rate limiting, router registration
 │   │   ├── config.py               # pydantic-settings config (reads .env)
+│   │   ├── limiter.py              # slowapi Limiter instance (shared)
 │   │   ├── models/etymology.py     # Pydantic models
 │   │   ├── routers/etymology.py    # GET /api/etymology
 │   │   ├── services/
 │   │   │   ├── sparql.py           # SPARQL client with in-memory TTL cache
 │   │   │   ├── tree_builder.py     # Converts edge list → recursive EtymologyNode
 │   │   │   ├── etymology_service.py
-│   │   │   └── sources/            # wikidata.py · wiktionary.py · combined.py
+│   │   │   └── sources/            # wikidata.py · wiktionary.py · combined.py · llm.py
 │   │   └── data/language_coords.py # QID → {name, lat, lng, era}
 │   ├── pyproject.toml
 │   └── uv.lock
@@ -190,6 +202,8 @@ Lexoroute/
 **Wiktionary** — parses etymology sections from the Wiktionary API, extracting `{{inh}}`, `{{der}}`, and `{{bor}}` templates. Supports 40+ language codes including historical forms (Old English, Proto-Germanic, Latin, Ancient Greek, etc.).
 
 **Combined** — runs both sources concurrently, merges by normalising lemmas, and deduplicates nodes.
+
+**AI (LLM)** — uses OpenAI structured output to generate an etymological tree constrained to the app's known language set. Each node includes a vivid historical note; the response includes a one-sentence word-journey story. Input is sanitised and capped at 50 characters. Requires `OPENAI_API_KEY` in `.env`. Rate-limited to 5 requests/minute per IP. AI output is clearly labelled in the UI and may be inaccurate — verify with primary sources.
 
 ---
 
