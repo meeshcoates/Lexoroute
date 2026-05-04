@@ -36,8 +36,10 @@ Trace the journey of a word through history. Lexoroute visualises the etymologic
 
 ```bash
 cd backend
-uv run fastapi dev app/main.py
+uv run python -m uvicorn app.main:app --reload --reload-dir app
 ```
+
+> **Note:** `uv run fastapi dev` may fail on Windows with a `UnicodeEncodeError` (cp1252 / emoji issue) or `Failed to canonicalize script path` (trampoline bug in uv 0.9.x). Use the `python -m uvicorn` form above as a reliable alternative.
 
 The API starts on `http://127.0.0.1:8000`.
 

@@ -18,6 +18,8 @@ const INITIAL_VIEW: MapViewState = {
   pitch: 0,
 }
 
+const PLAY_DURATION_MS = 8000
+
 interface FlatNode {
   node: EtymologyNode
   position: [number, number]
@@ -27,6 +29,7 @@ interface FlatEdge {
   source: [number, number]
   target: [number, number]
   path: [number, number][]
+  targetEra: number | null
 }
 
 interface FlowPoint {
@@ -120,6 +123,7 @@ function flattenTree(
         source: current.position,
         target: mapped.position,
         path: greatCirclePath(current.position, mapped.position),
+        targetEra: node.era,
       })
     }
     current = mapped
@@ -127,6 +131,23 @@ function flattenTree(
   for (const child of node.children) {
     flattenTree(child, current, nodes, edges)
   }
+}
+
+function PlayIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
+      <polygon points="2,1 13,7 2,13" />
+    </svg>
+  )
+}
+
+function PauseIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
+      <rect x="2" y="1" width="4" height="12" rx="1" />
+      <rect x="8" y="1" width="4" height="12" rx="1" />
+    </svg>
+  )
 }
 
 interface TooltipState { node: EtymologyNode; x: number; y: number }
@@ -138,12 +159,86 @@ export function EtymologyMap({ root }: Props) {
   const [viewState, setViewState] = useState<MapViewState>(INITIAL_VIEW)
   const containerRef = useRef<HTMLDivElement>(null)
 
-  const { nodes, edges, arrowMarkers } = useMemo(() => {
+  const [playing, setPlaying] = useState(false)
+  const [playbackEra, setPlaybackEra] = useState<number | null>(null)
+  const animStartEraRef = useRef<number>(0)
+
+  const { nodes, edges } = useMemo(() => {
     const nodes: FlatNode[] = []
     const edges: FlatEdge[] = []
     if (root) flattenTree(root, null, nodes, edges)
-    return { nodes, edges, arrowMarkers: computeArrowMarkers(edges) }
+    return { nodes, edges }
   }, [root])
+
+  const eraRange = useMemo(() => {
+    const eras = nodes.map(n => n.node.era).filter((e): e is number => e !== null)
+    if (eras.length < 2) return null
+    return { min: Math.min(...eras), max: Math.max(...eras) }
+  }, [nodes])
+
+  // Reset playback when etymology changes
+  useEffect(() => {
+    setPlaying(false)
+    setPlaybackEra(null)
+  }, [root])
+
+  // Playback animation — reads animStartEraRef to avoid stale closure on playbackEra
+  useEffect(() => {
+    if (!playing || !eraRange) return
+    const startEra = animStartEraRef.current
+    const endEra = eraRange.max
+    const rangeToPlay = endEra - startEra
+    const totalRange = eraRange.max - eraRange.min
+    const duration = PLAY_DURATION_MS * (rangeToPlay / Math.max(totalRange, 1))
+    const startTime = performance.now()
+    let frame: number
+
+    function tick(time: number) {
+      const t = Math.min((time - startTime) / duration, 1)
+      setPlaybackEra(startEra + t * rangeToPlay)
+      if (t < 1) {
+        frame = requestAnimationFrame(tick)
+      } else {
+        setPlaying(false)
+      }
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [playing, eraRange])
+
+  const handlePlayPause = useCallback(() => {
+    if (!eraRange) return
+    if (playing) {
+      setPlaying(false)
+    } else {
+      const current = playbackEra
+      const startEra =
+        current !== null && current < eraRange.max ? current : eraRange.min
+      animStartEraRef.current = startEra
+      setPlaybackEra(startEra)
+      setPlaying(true)
+    }
+  }, [playing, playbackEra, eraRange])
+
+  const handleScrub = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    setPlaying(false)
+    setPlaybackEra(Number(e.target.value))
+  }, [])
+
+  const visibleNodes = useMemo(() => {
+    if (playbackEra === null) return nodes
+    return nodes.filter(n => n.node.era === null || n.node.era <= playbackEra)
+  }, [nodes, playbackEra])
+
+  const visibleEdges = useMemo(() => {
+    if (playbackEra === null) return edges
+    return edges.filter(e => e.targetEra === null || e.targetEra <= playbackEra)
+  }, [edges, playbackEra])
+
+  const visibleArrows = useMemo(
+    () => computeArrowMarkers(visibleEdges),
+    [visibleEdges],
+  )
 
   const mapView = useMemo(() => new MapView({ repeat: true }), [])
 
@@ -189,7 +284,7 @@ export function EtymologyMap({ root }: Props) {
   }, [nodes])
 
   useEffect(() => {
-    if (edges.length === 0) return
+    if (visibleEdges.length === 0) return
     let frame = 0
     function tick(time: number) {
       setPhase((time % 12000) / 12000)
@@ -197,10 +292,10 @@ export function EtymologyMap({ root }: Props) {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [edges.length])
+  }, [visibleEdges.length])
 
-  const totalProgress = phase * edges.length
-  const activeEdge = edges[Math.floor(totalProgress) % edges.length]
+  const totalProgress = phase * visibleEdges.length
+  const activeEdge = visibleEdges[Math.floor(totalProgress) % visibleEdges.length]
   const edgeProgress = totalProgress % 1
   const flowPoints: FlowPoint[] = activeEdge
     ? [{ position: positionOnPath(activeEdge.path, edgeProgress) }]
@@ -211,12 +306,12 @@ export function EtymologyMap({ root }: Props) {
     setTooltip(flat ? { node: flat.node, x: info.x, y: info.y } : null)
   }, [])
 
-  const eraNodes = nodes.filter(n => n.node.era !== null)
+  const eraNodes = visibleNodes.filter(n => n.node.era !== null)
 
   const layers = [
     new PathLayer({
       id: 'etymology-edges',
-      data: edges,
+      data: visibleEdges,
       getPath: (d: FlatEdge) => d.path,
       getColor: [185, 130, 74, 110],
       getWidth: 1.4,
@@ -224,7 +319,7 @@ export function EtymologyMap({ root }: Props) {
     }),
     new IconLayer({
       id: 'etymology-arrows',
-      data: arrowMarkers,
+      data: visibleArrows,
       iconAtlas: ARROW_ATLAS,
       iconMapping: ARROW_MAPPING,
       getIcon: () => 'arrow',
@@ -246,7 +341,7 @@ export function EtymologyMap({ root }: Props) {
     }),
     new ScatterplotLayer({
       id: 'etymology-nodes',
-      data: nodes,
+      data: visibleNodes,
       getPosition: (d: FlatNode) => d.position,
       getRadius: 6.5,
       radiusUnits: 'pixels',
@@ -273,6 +368,11 @@ export function EtymologyMap({ root }: Props) {
     }),
   ]
 
+  const sliderEra = playbackEra ?? (eraRange?.max ?? 0)
+  const displayEra = playbackEra !== null
+    ? eraLabel(Math.round(playbackEra))
+    : 'All time'
+
   return (
     <div ref={containerRef} className="absolute inset-0">
       <DeckGL
@@ -284,8 +384,77 @@ export function EtymologyMap({ root }: Props) {
       >
         <Map mapStyle={MAP_STYLE} />
       </DeckGL>
+
       {tooltip && (
         <WordTooltip node={tooltip.node} x={tooltip.x} y={tooltip.y} />
+      )}
+
+      {eraRange && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 24,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            background: 'rgba(10,18,15,0.75)',
+            backdropFilter: 'blur(6px)',
+            border: '1px solid rgba(255,255,255,0.08)',
+            borderRadius: 12,
+            padding: '8px 14px',
+            userSelect: 'none',
+          }}
+        >
+          <button
+            onClick={handlePlayPause}
+            title={playing ? 'Pause' : 'Play timeline'}
+            style={{
+              width: 28,
+              height: 28,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: 'rgba(59,175,149,0.15)',
+              border: '1px solid rgba(59,175,149,0.35)',
+              borderRadius: 6,
+              color: '#3baf95',
+              cursor: 'pointer',
+              flexShrink: 0,
+              transition: 'background 0.15s',
+            }}
+          >
+            {playing ? <PauseIcon /> : <PlayIcon />}
+          </button>
+
+          <span
+            style={{
+              fontFamily: 'monospace',
+              fontSize: 11,
+              color: '#e8d8b0',
+              width: 72,
+              textAlign: 'center',
+              flexShrink: 0,
+            }}
+          >
+            {displayEra}
+          </span>
+
+          <input
+            type="range"
+            min={eraRange.min}
+            max={eraRange.max}
+            step={1}
+            value={sliderEra}
+            onChange={handleScrub}
+            style={{ width: 180, accentColor: '#3baf95', cursor: 'pointer' }}
+          />
+
+          <span style={{ fontSize: 10, color: 'rgba(216,206,186,0.45)', flexShrink: 0 }}>
+            {eraLabel(eraRange.min)}
+          </span>
+        </div>
       )}
     </div>
   )
