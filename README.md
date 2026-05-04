@@ -1,3 +1,5 @@
+![Lexoroute banner](./top.png)
+
 # Lexoroute
 
 Trace the journey of a word through history. Lexoroute visualises the etymological chain of any word as an interactive geographic map — each node is a language, each edge is a borrowing or derivation, and the path curves across continents and centuries.
