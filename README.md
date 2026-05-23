@@ -57,6 +57,11 @@ CACHE_TTL=3600
 # Optional — enables the AI source
 OPENAI_API_KEY=sk-...
 OPENAI_MODEL=gpt-5.5
+# Optional — enables the Neo4j graph cache (AuraDB Free works)
+NEO4J_URI=neo4j+s://<your-instance>.databases.neo4j.io
+NEO4J_USERNAME=neo4j
+NEO4J_PASSWORD=<your-password>
+NEO4J_DATABASE=neo4j
 # Rate limiting (slowapi, per IP)
 RATE_LIMIT_API=30/minute
 RATE_LIMIT_AI=5/minute

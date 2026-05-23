@@ -16,3 +16,14 @@ export interface EtymologyResponse {
   node_count: number
   story?: string
 }
+
+export interface FamilyEntry {
+  lang: string
+  is_primary: boolean
+  data: EtymologyResponse
+}
+
+export interface FamilyResponse {
+  entries: FamilyEntry[]
+  status: 'expanding' | 'done'
+}

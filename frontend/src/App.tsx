@@ -4,7 +4,9 @@ import { SearchBar } from './components/SearchBar'
 import { EtymologyMap } from './components/EtymologyMap'
 import { EtymologyPanel } from './components/EtymologyPanel'
 import { SourceSelector } from './components/SourceSelector'
+import { ExpansionStatus } from './components/ExpansionStatus'
 import { useEtymology } from './hooks/useEtymology'
+import { useEtymologyFamily } from './hooks/useEtymologyFamily'
 import type { SourceId } from './api/etymology'
 import type { EtymologyNode } from './types/etymology'
 
@@ -14,6 +16,12 @@ function EtymologyApp() {
   const [searchWord, setSearchWord] = useState<string | null>(null)
   const [source, setSource] = useState<SourceId>('combined')
   const { data, isLoading, error } = useEtymology(searchWord, source)
+  const { data: familyData, isFetching: familyFetching } = useEtymologyFamily(
+    searchWord, 'en', source, !!data,
+  )
+  const familyEntries = familyData?.entries ?? []
+  const familyExpanding = familyData?.status === 'expanding'
+  const isSearchingLangs = source !== 'llm' && !!data && (familyFetching || familyExpanding)
 
   return (
     <div className="flex flex-col h-dvh bg-[#0D1211]">
@@ -63,9 +71,21 @@ function EtymologyApp() {
         </div>
       )}
 
+      {/* Language expansion progress */}
+      <ExpansionStatus
+        source={source}
+        hasData={!!data}
+        isSearching={isSearchingLangs}
+        familyEntries={familyEntries}
+      />
+
       {/* Map area */}
       <div className="flex-1 relative">
-        <EtymologyMap root={data?.root ?? null} />
+        <EtymologyMap
+          root={data?.root ?? null}
+          familyEntries={familyEntries}
+          familyExpanding={familyExpanding}
+        />
         <EmptyState loading={isLoading} searched={!!searchWord} />
         {data && <EtymologyPanel root={data.root} />}
       </div>

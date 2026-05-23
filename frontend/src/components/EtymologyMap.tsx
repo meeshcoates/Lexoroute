@@ -6,7 +6,9 @@ import type { PickingInfo, MapViewState } from '@deck.gl/core'
 import { Map } from 'react-map-gl/maplibre'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { EtymologyNode } from '../types/etymology'
+import type { FamilyEntry } from '../types/etymology'
 import { WordTooltip } from './WordTooltip'
+import { LanguageLegend, getLangColor } from './LanguageLegend'
 
 const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
 
@@ -23,6 +25,8 @@ const PLAY_DURATION_MS = 8000
 interface FlatNode {
   node: EtymologyNode
   position: [number, number]
+  lang: string
+  isPrimary: boolean
 }
 
 interface FlatEdge {
@@ -30,6 +34,8 @@ interface FlatEdge {
   target: [number, number]
   path: [number, number][]
   targetEra: number | null
+  lang: string
+  isPrimary: boolean
 }
 
 interface FlowPoint {
@@ -66,7 +72,6 @@ function greatCirclePath(a: [number, number], b: [number, number]): [number, num
   return Array.from({ length: 33 }, (_, i) => greatCirclePosition(a, b, i / 32))
 }
 
-// Upward-pointing triangle; deck.gl rotates it to match edge bearing
 const ARROW_ATLAS = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><polygon points="8,1 15,15 8,11 1,15" fill="white"/></svg>'
 )}`
@@ -74,11 +79,9 @@ const ARROW_MAPPING = {
   arrow: { x: 0, y: 0, width: 16, height: 16, anchorX: 8, anchorY: 8, mask: true },
 }
 
-interface ArrowMarker { position: [number, number]; angle: number }
+interface ArrowMarker { position: [number, number]; angle: number; isPrimary: boolean; lang: string }
 interface StackedPos { position: [number, number]; count: number }
 
-// One arrow per edge, placed at the 2/3 mark, rotated to match travel direction.
-// Bearing is computed in isometric space to stay accurate at high latitudes.
 function computeArrowMarkers(edges: FlatEdge[]): ArrowMarker[] {
   return edges.map(edge => {
     const idx = Math.round(edge.path.length * 2 / 3)
@@ -88,9 +91,8 @@ function computeArrowMarkers(edges: FlatEdge[]): ArrowMarker[] {
     const cosLat = Math.cos(mid[1] * DEG)
     const dlng = (next[0] - prev[0]) * cosLat
     const dlat = next[1] - prev[1]
-    // Bearing clockwise from north; deck.gl getAngle is counter-clockwise
     const bearing = Math.atan2(dlng, dlat) * RAD
-    return { position: mid, angle: -bearing }
+    return { position: mid, angle: -bearing, isPrimary: edge.isPrimary, lang: edge.lang }
   })
 }
 
@@ -108,16 +110,26 @@ function eraLabel(era: number | null): string {
   return era < 0 ? `${Math.abs(era)} BCE` : `${era} CE`
 }
 
+function nodeKey(node: EtymologyNode): string {
+  return `${node.language_qid}::${node.lemma.toLowerCase()}`
+}
+
+function edgeKey(src: [number, number], tgt: [number, number]): string {
+  return `${src[0].toFixed(3)},${src[1].toFixed(3)}->${tgt[0].toFixed(3)},${tgt[1].toFixed(3)}`
+}
+
 function flattenTree(
   node: EtymologyNode,
   mappedParent: FlatNode | null,
   nodes: FlatNode[],
   edges: FlatEdge[],
+  lang: string,
+  isPrimary: boolean,
 ) {
   let current = mappedParent
   if (node.coordinates) {
     const [lat, lng] = node.coordinates
-    const mapped: FlatNode = { node, position: [lng, lat] }
+    const mapped: FlatNode = { node, position: [lng, lat], lang, isPrimary }
     nodes.push(mapped)
     if (current) {
       edges.push({
@@ -125,13 +137,56 @@ function flattenTree(
         target: mapped.position,
         path: greatCirclePath(current.position, mapped.position),
         targetEra: node.era,
+        lang,
+        isPrimary,
       })
     }
     current = mapped
   }
   for (const child of node.children) {
-    flattenTree(child, current, nodes, edges)
+    flattenTree(child, current, nodes, edges, lang, isPrimary)
   }
+}
+
+function buildAllFlat(primaryRoot: EtymologyNode | null, familyEntries: FamilyEntry[]) {
+  const nodes: FlatNode[] = []
+  const edges: FlatEdge[] = []
+
+  if (!primaryRoot) return { nodes, edges }
+
+  // Determine primary lang from family if available
+  const primaryEntry = familyEntries.find(e => e.is_primary)
+  const primaryLang = primaryEntry?.lang ?? 'en'
+
+  // Flatten primary tree
+  flattenTree(primaryRoot, null, nodes, edges, primaryLang, true)
+
+  const primaryNodeKeys = new Set(nodes.map(n => nodeKey(n.node)))
+  const primaryEdgeKeys = new Set(edges.map(e => edgeKey(e.source, e.target)))
+
+  // Flatten secondary trees — add only unique nodes and edges
+  for (const entry of familyEntries) {
+    if (entry.is_primary) continue
+    const secNodes: FlatNode[] = []
+    const secEdges: FlatEdge[] = []
+    flattenTree(entry.data.root, null, secNodes, secEdges, entry.lang, false)
+
+    for (const n of secNodes) {
+      if (!primaryNodeKeys.has(nodeKey(n.node))) {
+        nodes.push(n)
+        primaryNodeKeys.add(nodeKey(n.node))
+      }
+    }
+    for (const e of secEdges) {
+      const key = edgeKey(e.source, e.target)
+      if (!primaryEdgeKeys.has(key)) {
+        edges.push(e)
+        primaryEdgeKeys.add(key)
+      }
+    }
+  }
+
+  return { nodes, edges }
 }
 
 function PlayIcon() {
@@ -152,9 +207,14 @@ function PauseIcon() {
 }
 
 interface TooltipState { nodes: EtymologyNode[]; x: number; y: number }
-interface Props { root: EtymologyNode | null }
 
-export function EtymologyMap({ root }: Props) {
+interface Props {
+  root: EtymologyNode | null
+  familyEntries?: FamilyEntry[]
+  familyExpanding?: boolean
+}
+
+export function EtymologyMap({ root, familyEntries = [], familyExpanding = false }: Props) {
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const [phase, setPhase] = useState(0)
   const [viewState, setViewState] = useState<MapViewState>(INITIAL_VIEW)
@@ -164,12 +224,10 @@ export function EtymologyMap({ root }: Props) {
   const [playbackEra, setPlaybackEra] = useState<number | null>(null)
   const animStartEraRef = useRef<number>(0)
 
-  const { nodes, edges } = useMemo(() => {
-    const nodes: FlatNode[] = []
-    const edges: FlatEdge[] = []
-    if (root) flattenTree(root, null, nodes, edges)
-    return { nodes, edges }
-  }, [root])
+  const { nodes, edges } = useMemo(
+    () => buildAllFlat(root, familyEntries),
+    [root, familyEntries],
+  )
 
   const eraRange = useMemo(() => {
     const eras = nodes.map(n => n.node.era).filter((e): e is number => e !== null)
@@ -177,13 +235,11 @@ export function EtymologyMap({ root }: Props) {
     return { min: Math.min(...eras), max: Math.max(...eras) }
   }, [nodes])
 
-  // Reset playback when etymology changes
   useEffect(() => {
     setPlaying(false)
     setPlaybackEra(null)
   }, [root])
 
-  // Playback animation — reads animStartEraRef to avoid stale closure on playbackEra
   useEffect(() => {
     if (!playing || !eraRange) return
     const startEra = animStartEraRef.current
@@ -252,7 +308,6 @@ export function EtymologyMap({ root }: Props) {
 
   const mapView = useMemo(() => new MapView({ repeat: true }), [])
 
-  // Fly to fit all nodes when etymology data changes
   useEffect(() => {
     if (nodes.length === 0) return
     const container = containerRef.current
@@ -281,7 +336,6 @@ export function EtymologyMap({ root }: Props) {
         transitionInterpolator: new FlyToInterpolator({ speed: 1.4 }),
       }))
     } catch {
-      // single-point or degenerate bbox — just center on the first node
       setViewState(prev => ({
         ...prev,
         longitude: nodes[0].position[0],
@@ -327,7 +381,6 @@ export function EtymologyMap({ root }: Props) {
     setTooltip({ nodes: nodesByPosition[key] ?? [flat.node], x: info.x, y: info.y })
   }, [nodesByPosition])
 
-  // One era label per geographic position, showing the oldest era at that location
   const eraNodes = useMemo(() => {
     const oldest: Record<string, FlatNode> = {}
     for (const n of visibleNodes) {
@@ -338,14 +391,33 @@ export function EtymologyMap({ root }: Props) {
     return Object.values(oldest)
   }, [visibleNodes])
 
+  const getEdgeColor = useCallback((d: FlatEdge): [number, number, number, number] => {
+    if (d.isPrimary) return [185, 130, 74, 110]
+    const [r, g, b] = getLangColor(d.lang)
+    return [r, g, b, 100]
+  }, [])
+
+  const getArrowColor = useCallback((d: ArrowMarker): [number, number, number, number] => {
+    if (d.isPrimary) return [185, 130, 74, 220]
+    const [r, g, b] = getLangColor(d.lang)
+    return [r, g, b, 200]
+  }, [])
+
+  const getNodeColor = useCallback((d: FlatNode): [number, number, number, number] => {
+    if (d.isPrimary) return [59, 175, 149, 210]
+    const [r, g, b] = getLangColor(d.lang)
+    return [r, g, b, 190]
+  }, [])
+
   const layers = [
     new PathLayer({
       id: 'etymology-edges',
       data: visibleEdges,
       getPath: (d: FlatEdge) => d.path,
-      getColor: [185, 130, 74, 110],
+      getColor: getEdgeColor,
       getWidth: 1.4,
       widthUnits: 'pixels',
+      updateTriggers: { getColor: [familyEntries.length] },
     }),
     new IconLayer({
       id: 'etymology-arrows',
@@ -356,7 +428,8 @@ export function EtymologyMap({ root }: Props) {
       getPosition: (d: ArrowMarker) => d.position,
       getAngle: (d: ArrowMarker) => d.angle,
       getSize: 9,
-      getColor: [185, 130, 74, 220],
+      getColor: getArrowColor,
+      updateTriggers: { getColor: [familyEntries.length] },
     }),
     new ScatterplotLayer({
       id: 'etymology-flow',
@@ -387,12 +460,13 @@ export function EtymologyMap({ root }: Props) {
       getPosition: (d: FlatNode) => d.position,
       getRadius: 6.5,
       radiusUnits: 'pixels',
-      getFillColor: [59, 175, 149, 210],
+      getFillColor: getNodeColor,
       getLineColor: [216, 239, 232, 210],
       lineWidthMinPixels: 1.25,
       stroked: true,
       pickable: true,
       onHover,
+      updateTriggers: { getFillColor: [familyEntries.length] },
     }),
     new TextLayer({
       id: 'etymology-stack-counts',
@@ -441,6 +515,8 @@ export function EtymologyMap({ root }: Props) {
       {tooltip && (
         <WordTooltip nodes={tooltip.nodes} x={tooltip.x} y={tooltip.y} />
       )}
+
+      <LanguageLegend entries={familyEntries} expanding={familyExpanding} />
 
       {eraRange && (
         <div

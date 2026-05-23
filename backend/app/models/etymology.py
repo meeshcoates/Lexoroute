@@ -30,3 +30,14 @@ class EtymologyResponse(BaseModel):
 
 
 EtymologyNode.model_rebuild()
+
+
+class FamilyEntry(BaseModel):
+    lang: str
+    is_primary: bool
+    data: EtymologyResponse
+
+
+class FamilyResponse(BaseModel):
+    entries: list[FamilyEntry]
+    status: str  # "expanding" | "done"

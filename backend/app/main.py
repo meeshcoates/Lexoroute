@@ -10,6 +10,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 logging.basicConfig(level=logging.INFO)
+log = logging.getLogger(__name__)
 
 from app.config import settings
 from app.limiter import limiter
@@ -18,7 +19,29 @@ from app.routers.etymology import router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if settings.neo4j_uri and settings.neo4j_password:
+        from app.services.graph_cache import GraphCache
+        cache = GraphCache(settings.neo4j_uri, settings.neo4j_username, settings.neo4j_password, settings.neo4j_database)
+        try:
+            await cache.init_constraints()
+            app.state.graph_cache = cache
+            log.info("Neo4j graph cache connected")
+        except Exception:
+            log.warning("Neo4j unavailable — graph cache disabled", exc_info=True)
+
+    from app.services.translation import get_translator
+    kwargs = {}
+    if settings.mymemory_email:
+        kwargs["email"] = settings.mymemory_email
+    app.state.translator = get_translator(settings.translation_engine, **kwargs)
+    log.info("Translation engine: %s", settings.translation_engine)
+
     yield
+
+    if hasattr(app.state, "graph_cache"):
+        await app.state.graph_cache.close()
+    if hasattr(app.state, "translator"):
+        await app.state.translator.close()
 
 
 app = FastAPI(title="Etymology Map API", lifespan=lifespan)
