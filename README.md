@@ -2,9 +2,67 @@
 
 # Lexoroute
 
+<p align="center">
+  <strong>Trace the journey of a word through history.</strong><br />
+  Interactive etymology maps powered by FastAPI, React, Wikidata, Wiktionary, and AI-assisted storytelling.
+</p>
+
+<p align="center">
+  <img alt="Python 3.14+" src="https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white" />
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white" />
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white" />
+  <img alt="Vite" src="https://img.shields.io/badge/Vite-Frontend-646CFF?logo=vite&logoColor=white" />
+  <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-A31F34" />
+</p>
+
 Trace the journey of a word through history. Lexoroute visualises the etymological chain of any word as an interactive geographic map — each node is a language, each edge is a borrowing or derivation, and the path curves across continents and centuries.
 
-![dark map with green nodes and gold arcs connecting word origins across Europe, the Middle East, and Asia]
+## Demo
+
+Public deployment: [https://lexoroute-latest.onrender.com/](https://lexoroute-latest.onrender.com/)
+
+
+![Lexoroute demo screenshot](./image.png)
+
+## Table of contents
+
+- [Lexoroute](#lexoroute)
+  - [Demo](#demo)
+  - [Table of contents](#table-of-contents)
+  - [Quickstart](#quickstart)
+  - [Features](#features)
+  - [Tech stack](#tech-stack)
+  - [Getting started](#getting-started)
+    - [Prerequisites](#prerequisites)
+    - [1. Backend](#1-backend)
+    - [2. Frontend](#2-frontend)
+    - [Production build](#production-build)
+    - [Docker](#docker)
+    - [Deploy to Render from Docker Hub](#deploy-to-render-from-docker-hub)
+  - [API](#api)
+    - [`GET /api/etymology`](#get-apietymology)
+  - [Project structure](#project-structure)
+  - [Data sources](#data-sources)
+  - [License](#license)
+
+## Quickstart
+
+Want the shortest path to a running local setup?
+
+```bash
+# Terminal 1
+cd backend
+uv run python -m uvicorn app.main:app --reload --reload-dir app
+
+# Terminal 2
+cd frontend
+npm install
+npm run dev
+```
+
+Then open `http://127.0.0.1:5173`.
+
+For environment variables, Windows-specific notes, Docker, and deployment details, see [Getting started](#getting-started).
 
 ## Features
 
@@ -216,4 +274,4 @@ Lexoroute/
 
 ## License
 
-MIT
+This project is available under the **MIT License**.
