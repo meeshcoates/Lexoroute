@@ -13,13 +13,13 @@ interface Props {
 
 export function SourceSelector({ value, onChange }: Props) {
   return (
-    <div className="flex items-center gap-2">
-      <div className="flex gap-0.5 p-0.5 rounded-lg bg-[#1D2925] border border-[#30403A]">
+    <div className="no-scrollbar flex items-center gap-2 overflow-x-auto">
+      <div className="flex gap-0.5 p-0.5 rounded-lg bg-[#1D2925] border border-[#30403A] shrink-0">
         {DATA_SOURCES.map(s => (
           <button
             key={s.id}
             onClick={() => onChange(s.id)}
-            className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+            className={`min-h-8 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
               value === s.id
                 ? 'bg-[#3BAF95] text-[#07110F]'
                 : 'text-[#78867D] hover:text-[#B9C2B8]'
@@ -32,7 +32,7 @@ export function SourceSelector({ value, onChange }: Props) {
 
       <button
         onClick={() => onChange('llm')}
-        className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+        className={`min-h-8 flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors shrink-0 ${
           value === 'llm'
             ? 'bg-[#7C5CBF] border-[#9B7FD4] text-[#F1ECE2]'
             : 'bg-[#1D1830] border-[#3D2E5A] text-[#A98FD8] hover:bg-[#251D40] hover:border-[#7C5CBF]'

@@ -1,4 +1,4 @@
-import { LANG_PALETTE, getLangColor } from './LanguageLegend'
+import { LANG_PALETTE, getLangColor } from './languageColors'
 import type { FamilyEntry } from '../types/etymology'
 import type { SourceId } from '../api/etymology'
 
@@ -20,7 +20,7 @@ export function ExpansionStatus({ source, hasData, isSearching, familyEntries }:
   const foundCount = foundLangs.size
 
   return (
-    <div className="shrink-0 px-4 py-2 border-b border-[#30403A]/40 bg-[#0D1211] flex items-center gap-3 overflow-x-auto">
+    <div className="no-scrollbar shrink-0 px-3 sm:px-4 py-1.5 sm:py-2 border-b border-[#30403A]/40 bg-[#0D1211] flex items-center gap-2 sm:gap-3 overflow-x-auto">
       <div className="flex items-center gap-1.5 shrink-0">
         {isSearching ? (
           <span className="w-2.5 h-2.5 rounded-full border border-[#3BAF95]/60 border-t-transparent animate-spin inline-block shrink-0" />
@@ -38,7 +38,7 @@ export function ExpansionStatus({ source, hasData, isSearching, familyEntries }:
           }
         </span>
       </div>
-      <div className="flex gap-1 flex-wrap">
+      <div className="flex gap-1 sm:flex-wrap">
         {TARGET_LANGS.map(lang => {
           const found = foundLangs.has(lang)
           const [r, g, b] = getLangColor(lang)

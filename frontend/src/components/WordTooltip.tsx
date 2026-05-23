@@ -16,7 +16,11 @@ export function WordTooltip({ nodes, x, y }: Props) {
     <div
       className="absolute z-50 pointer-events-none rounded-lg px-3 py-2 text-sm shadow-xl
         bg-[#17211E]/95 border border-[#30403A] max-w-64"
-      style={{ left: x + 12, top: y - 8 }}
+      style={{
+        left: `min(${x + 12}px, calc(100% - 17rem))`,
+        top: `max(0.5rem, ${y - 8}px)`,
+        maxWidth: 'calc(100% - 1rem)',
+      }}
     >
       {nodes.map((node, i) => (
         <div key={node.id} className={i > 0 ? 'border-t border-[#30403A] mt-1.5 pt-1.5' : ''}>

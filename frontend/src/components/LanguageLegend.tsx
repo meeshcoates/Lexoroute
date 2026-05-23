@@ -1,39 +1,118 @@
+import { useState } from 'react'
 import type { FamilyEntry } from '../types/etymology'
-
-export const LANG_PALETTE: Record<string, [number, number, number]> = {
-  en: [208, 160, 107],
-  fr: [100, 149, 237],
-  de: [147, 112, 219],
-  es: [220, 100,  80],
-  it: [ 80, 200, 120],
-  pt: [ 64, 176, 214],
-  nl: [240, 180,  60],
-  ru: [200,  80, 100],
-  ar: [ 80, 200, 200],
-  fa: [230, 145,  65],
-  tr: [190,  80, 130],
-  ja: [235, 100, 150],
-  ko: [140, 100, 240],
-  zh: [240, 140,  60],
-}
-
-const DEFAULT_COLOR: [number, number, number] = [120, 150, 140]
-
-export function getLangColor(lang: string): [number, number, number] {
-  return LANG_PALETTE[lang] ?? DEFAULT_COLOR
-}
-
-function toCSS([r, g, b]: [number, number, number]): string {
-  return `rgb(${r},${g},${b})`
-}
+import { getLangColor, toCSS } from './languageColors'
 
 interface Props {
   entries: FamilyEntry[]
   expanding: boolean
+  compact?: boolean
 }
 
-export function LanguageLegend({ entries, expanding }: Props) {
+export function LanguageLegend({ entries, expanding, compact = false }: Props) {
+  const [open, setOpen] = useState(false)
+
   if (entries.length <= 1 && !expanding) return null
+
+  if (compact) {
+    const previewEntries = entries.slice(0, 3)
+
+    return (
+      <div
+        style={{
+          position: 'absolute',
+          top: 12,
+          right: 12,
+          left: 12,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'flex-end',
+          justifyContent: 'flex-end',
+          gap: 6,
+          pointerEvents: 'none',
+          zIndex: 12,
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setOpen(v => !v)}
+          style={{
+            pointerEvents: 'auto',
+            minHeight: 36,
+            maxWidth: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 7,
+            background: 'rgba(10,18,15,0.82)',
+            backdropFilter: 'blur(6px)',
+            border: '1px solid rgba(255,255,255,0.08)',
+            borderRadius: 10,
+            padding: '7px 10px',
+            color: '#B9C2B8',
+            fontSize: 12,
+          }}
+        >
+          <span style={{ color: '#78867D' }}>Languages</span>
+          {previewEntries.map(e => (
+            <span
+              key={e.lang}
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: '50%',
+                background: toCSS(getLangColor(e.lang)),
+                flexShrink: 0,
+              }}
+            />
+          ))}
+          {entries.length > previewEntries.length && (
+            <span style={{ color: '#78867D' }}>+{entries.length - previewEntries.length}</span>
+          )}
+          {expanding && <span style={{ color: '#3BAF95' }}>...</span>}
+        </button>
+        {open && (
+          <div
+            style={{
+              pointerEvents: 'auto',
+              width: 'min(220px, 100%)',
+              maxHeight: '34dvh',
+              overflowY: 'auto',
+              background: 'rgba(10,18,15,0.88)',
+              backdropFilter: 'blur(6px)',
+              border: '1px solid rgba(255,255,255,0.08)',
+              borderRadius: 10,
+              padding: '8px 10px',
+              boxShadow: '0 10px 24px rgba(0,0,0,0.25)',
+            }}
+          >
+            {entries.map(e => (
+              <div key={e.lang} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0' }}>
+                <span
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: '50%',
+                    background: toCSS(getLangColor(e.lang)),
+                    flexShrink: 0,
+                  }}
+                />
+                <span style={{ minWidth: 0, flex: 1, color: e.is_primary ? '#F1ECE2' : '#B9C2B8', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {e.data.word}
+                </span>
+                <span style={{ color: 'rgba(216,206,186,0.45)', fontSize: 10, fontFamily: 'monospace' }}>
+                  {e.lang}
+                </span>
+              </div>
+            ))}
+            {expanding && (
+              <div style={{ color: '#3BAF95', fontSize: 11, fontStyle: 'italic', paddingTop: 4 }}>
+                finding more…
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SearchBar } from './components/SearchBar'
 import { EtymologyMap } from './components/EtymologyMap'
-import { EtymologyPanel } from './components/EtymologyPanel'
+import { EtymologyPanel, type SheetMode } from './components/EtymologyPanel'
 import { SourceSelector } from './components/SourceSelector'
 import { ExpansionStatus } from './components/ExpansionStatus'
 import { useEtymology } from './hooks/useEtymology'
@@ -15,6 +15,7 @@ const queryClient = new QueryClient()
 function EtymologyApp() {
   const [searchWord, setSearchWord] = useState<string | null>(null)
   const [source, setSource] = useState<SourceId>('combined')
+  const [sheetMode, setSheetMode] = useState<SheetMode>('collapsed')
   const { data, isLoading, error } = useEtymology(searchWord, source)
   const { data: familyData, isFetching: familyFetching } = useEtymologyFamily(
     searchWord, 'en', source, !!data,
@@ -23,25 +24,30 @@ function EtymologyApp() {
   const familyExpanding = familyData?.status === 'expanding'
   const isSearchingLangs = source !== 'llm' && !!data && (familyFetching || familyExpanding)
 
+  function handleSearch(word: string) {
+    setSheetMode('collapsed')
+    setSearchWord(word)
+  }
+
   return (
     <div className="flex flex-col h-dvh bg-[#0D1211]">
       {/* Header */}
-      <header className="shrink-0 px-4 py-3 border-b border-[#30403A] bg-[#121A18]/85 backdrop-blur z-10">
+      <header className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-[#30403A] bg-[#121A18]/85 backdrop-blur z-10">
         <div className="max-w-2xl mx-auto flex flex-col gap-2">
-          <div className="flex items-baseline justify-between">
-            <div className="flex items-baseline gap-3">
-              <h1 className="text-xl font-semibold text-[#F1ECE2] tracking-tight">Etymology Map</h1>
-              <span className="text-[#78867D] text-sm">trace a word through history</span>
+          <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2">
+            <div className="flex items-baseline gap-3 min-w-0">
+              <h1 className="text-lg sm:text-xl font-semibold text-[#F1ECE2] tracking-tight shrink-0">Etymology Map</h1>
+              <span className="hidden sm:inline text-[#78867D] text-sm truncate">trace a word through history</span>
             </div>
             <SourceSelector value={source} onChange={setSource} />
           </div>
-          <SearchBar onSearch={setSearchWord} loading={isLoading} />
+          <SearchBar onSearch={handleSearch} loading={isLoading} />
         </div>
       </header>
 
       {/* AI warning */}
       {source === 'llm' && (
-        <div className="shrink-0 px-4 py-1.5 text-xs border-b border-[#3D2E5A]/70 bg-[#1E1530] text-[#A98FD8] flex items-center gap-1.5">
+        <div className="shrink-0 px-3 sm:px-4 py-1.5 text-xs border-b border-[#3D2E5A]/70 bg-[#1E1530] text-[#A98FD8] flex items-center gap-1.5">
           <span className="opacity-70">⚠</span>
           AI-generated — etymology may be inaccurate or fabricated. Verify with primary sources.
         </div>
@@ -49,22 +55,23 @@ function EtymologyApp() {
 
       {/* Status bar */}
       {(error || data) && (
-        <div className="shrink-0 px-4 py-1.5 text-sm border-b border-[#30403A]/70 bg-[#121A18]">
+        <div className="shrink-0 px-3 sm:px-4 py-1.5 text-xs sm:text-sm border-b border-[#30403A]/70 bg-[#121A18]">
           {error && (
             <p className="text-[#D06F61]">{(error as Error).message}</p>
           )}
           {data && (
             <div>
-              <p className="text-[#B9C2B8]">
+              <p className="text-[#B9C2B8] leading-snug">
                 <span className="text-[#F1ECE2] font-medium">{data.word}</span>
                 {' — '}
                 {data.node_count} form{data.node_count !== 1 ? 's' : ''} across{' '}
                 {countLanguages(data.root)} language{countLanguages(data.root) !== 1 ? 's' : ''}
-                {' · rooted in '}
+                <span className="hidden sm:inline"> · rooted in </span>
+                <span className="sm:hidden"> · root </span>
                 <span className="text-[#D0A06B]">{data.root.language}</span>
               </p>
               {data.story && (
-                <p className="text-[#78867D] text-xs mt-0.5 italic">{data.story}</p>
+                <p className="hidden sm:block text-[#78867D] text-xs mt-0.5 italic">{data.story}</p>
               )}
             </div>
           )}
@@ -80,16 +87,23 @@ function EtymologyApp() {
       />
 
       {/* Map area */}
-      <div className="flex-1 min-h-0 relative flex flex-col md:block">
-        <div className="relative flex-1 min-h-0 md:absolute md:inset-0">
+      <div className="flex-1 min-h-0 relative">
+        <div className="absolute inset-0">
           <EtymologyMap
             root={data?.root ?? null}
             familyEntries={familyEntries}
             familyExpanding={familyExpanding}
+            panelMode={data ? sheetMode : null}
           />
           <EmptyState loading={isLoading} searched={!!searchWord} />
         </div>
-        {data && <EtymologyPanel root={data.root} />}
+        {data && (
+          <EtymologyPanel
+            root={data.root}
+            mode={sheetMode}
+            onModeChange={setSheetMode}
+          />
+        )}
       </div>
     </div>
   )

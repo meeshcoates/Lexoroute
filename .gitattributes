@@ -1,0 +1,5 @@
+*.css text=auto
+*.js text=auto
+*.jsx text=auto
+*.ts text=auto
+*.tsx text=auto

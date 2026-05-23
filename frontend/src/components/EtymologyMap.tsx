@@ -8,7 +8,10 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import type { EtymologyNode } from '../types/etymology'
 import type { FamilyEntry } from '../types/etymology'
 import { WordTooltip } from './WordTooltip'
-import { LanguageLegend, getLangColor } from './LanguageLegend'
+import { LanguageLegend } from './LanguageLegend'
+import { getLangColor } from './languageColors'
+import { eraLabel } from './formatting'
+import type { SheetMode } from './EtymologyPanel'
 
 const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
 
@@ -103,11 +106,6 @@ function positionOnPath(path: [number, number][], t: number): [number, number] {
   const lt = scaled - idx
   const s = path[idx], e = path[idx + 1]
   return [s[0] + (e[0] - s[0]) * lt, s[1] + (e[1] - s[1]) * lt]
-}
-
-function eraLabel(era: number | null): string {
-  if (era === null) return ''
-  return era < 0 ? `${Math.abs(era)} BCE` : `${era} CE`
 }
 
 function nodeKey(node: EtymologyNode): string {
@@ -212,13 +210,35 @@ interface Props {
   root: EtymologyNode | null
   familyEntries?: FamilyEntry[]
   familyExpanding?: boolean
+  panelMode?: SheetMode | null
 }
 
-export function EtymologyMap({ root, familyEntries = [], familyExpanding = false }: Props) {
+function useIsMobile() {
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 767px)').matches)
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)')
+    const update = () => setIsMobile(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+
+  return isMobile
+}
+
+export function EtymologyMap({
+  root,
+  familyEntries = [],
+  familyExpanding = false,
+  panelMode = null,
+}: Props) {
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
+  const [selectedNodes, setSelectedNodes] = useState<EtymologyNode[] | null>(null)
   const [phase, setPhase] = useState(0)
   const [viewState, setViewState] = useState<MapViewState>(INITIAL_VIEW)
   const containerRef = useRef<HTMLDivElement>(null)
+  const isMobile = useIsMobile()
 
   const [playing, setPlaying] = useState(false)
   const [playbackEra, setPlaybackEra] = useState<number | null>(null)
@@ -236,9 +256,19 @@ export function EtymologyMap({ root, familyEntries = [], familyExpanding = false
   }, [nodes])
 
   useEffect(() => {
-    setPlaying(false)
-    setPlaybackEra(null)
+    // Defer reset so effects derived from the new root can settle first.
+    queueMicrotask(() => {
+      setPlaying(false)
+      setPlaybackEra(null)
+      setSelectedNodes(null)
+    })
   }, [root])
+
+  useEffect(() => {
+    if (panelMode !== 'collapsed') {
+      queueMicrotask(() => setSelectedNodes(null))
+    }
+  }, [panelMode])
 
   useEffect(() => {
     if (!playing || !eraRange) return
@@ -323,9 +353,17 @@ export function EtymologyMap({ root, familyEntries = [], familyExpanding = false
 
     try {
       const vp = new WebMercatorViewport({ width, height })
+      const padding = isMobile
+        ? {
+            top: 70,
+            right: 28,
+            bottom: 120,
+            left: 28,
+          }
+        : { top: 80, right: 320, bottom: 80, left: 80 }
       const { longitude, latitude, zoom } = vp.fitBounds(
         [[minLng, minLat], [maxLng, maxLat]],
-        { padding: 80 },
+        { padding },
       )
       setViewState(prev => ({
         ...prev,
@@ -345,7 +383,7 @@ export function EtymologyMap({ root, familyEntries = [], familyExpanding = false
         transitionInterpolator: new FlyToInterpolator({ speed: 1.4 }),
       }))
     }
-  }, [nodes])
+  }, [nodes, isMobile])
 
   useEffect(() => {
     if (visibleEdges.length === 0) return
@@ -375,11 +413,30 @@ export function EtymologyMap({ root, familyEntries = [], familyExpanding = false
   }, [visibleNodes])
 
   const onHover = useCallback((info: PickingInfo) => {
+    if (isMobile) return
     const flat = info.object as FlatNode | undefined
     if (!flat) { setTooltip(null); return }
     const key = `${flat.position[0].toFixed(1)},${flat.position[1].toFixed(1)}`
     setTooltip({ nodes: nodesByPosition[key] ?? [flat.node], x: info.x, y: info.y })
-  }, [nodesByPosition])
+  }, [isMobile, nodesByPosition])
+
+  const onClick = useCallback((info: PickingInfo) => {
+    const flat = info.object as FlatNode | undefined
+    if (!flat) {
+      setSelectedNodes(null)
+      return
+    }
+    const key = `${flat.position[0].toFixed(1)},${flat.position[1].toFixed(1)}`
+    const nodesAtPosition = nodesByPosition[key] ?? [flat.node]
+    if (isMobile) {
+      setTooltip(null)
+      setSelectedNodes(nodesAtPosition)
+    } else {
+      setSelectedNodes(null)
+      setTooltip({ nodes: nodesAtPosition, x: info.x, y: info.y })
+    }
+  }, [isMobile, nodesByPosition])
+  // Empty-map taps do not reliably reach layer-level onClick; the popup keeps an explicit Close button.
 
   const eraNodes = useMemo(() => {
     const oldest: Record<string, FlatNode> = {}
@@ -458,7 +515,7 @@ export function EtymologyMap({ root, familyEntries = [], familyExpanding = false
       id: 'etymology-nodes',
       data: visibleNodes,
       getPosition: (d: FlatNode) => d.position,
-      getRadius: 6.5,
+      getRadius: isMobile ? 10 : 6.5,
       radiusUnits: 'pixels',
       getFillColor: getNodeColor,
       getLineColor: [216, 239, 232, 210],
@@ -466,7 +523,8 @@ export function EtymologyMap({ root, familyEntries = [], familyExpanding = false
       stroked: true,
       pickable: true,
       onHover,
-      updateTriggers: { getFillColor: [familyEntries.length] },
+      onClick,
+      updateTriggers: { getFillColor: [familyEntries.length], getRadius: [isMobile] },
     }),
     new TextLayer({
       id: 'etymology-stack-counts',
@@ -483,7 +541,7 @@ export function EtymologyMap({ root, familyEntries = [], familyExpanding = false
       id: 'etymology-era-labels',
       data: eraNodes,
       getPosition: (d: FlatNode) => d.position,
-      getText: (d: FlatNode) => eraLabel(d.node.era),
+      getText: (d: FlatNode) => eraLabel(d.node.era) ?? '',
       getPixelOffset: [0, -18],
       getSize: 10,
       getColor: [241, 236, 226, 200],
@@ -516,15 +574,20 @@ export function EtymologyMap({ root, familyEntries = [], familyExpanding = false
         <WordTooltip nodes={tooltip.nodes} x={tooltip.x} y={tooltip.y} />
       )}
 
-      <LanguageLegend entries={familyEntries} expanding={familyExpanding} />
+      <LanguageLegend entries={familyEntries} expanding={familyExpanding} compact={isMobile} />
 
-      {eraRange && (
+      {eraRange && !(isMobile && panelMode === 'full') && (
         <div
           style={{
             position: 'absolute',
-            bottom: 24,
-            left: '50%',
-            transform: 'translateX(-50%)',
+            bottom: isMobile
+              ? panelMode === 'expanded'
+                ? 'calc(55dvh + 12px)'
+                : '92px'
+              : 24,
+            left: isMobile ? 12 : '50%',
+            right: isMobile ? 12 : 'auto',
+            transform: isMobile ? 'none' : 'translateX(-50%)',
             display: 'flex',
             alignItems: 'center',
             gap: 10,
@@ -534,6 +597,7 @@ export function EtymologyMap({ root, familyEntries = [], familyExpanding = false
             borderRadius: 12,
             padding: '8px 14px',
             userSelect: 'none',
+            zIndex: 15,
           }}
         >
           <button
@@ -577,12 +641,40 @@ export function EtymologyMap({ root, familyEntries = [], familyExpanding = false
             step={1}
             value={sliderEra}
             onChange={handleScrub}
-            style={{ width: 180, accentColor: '#3baf95', cursor: 'pointer' }}
+            style={{ width: isMobile ? '100%' : 180, minWidth: 0, accentColor: '#3baf95', cursor: 'pointer', flex: isMobile ? 1 : '0 0 auto' }}
           />
 
           <span style={{ fontSize: 10, color: 'rgba(216,206,186,0.45)', flexShrink: 0 }}>
             {eraLabel(eraRange.min)}
           </span>
+        </div>
+      )}
+
+      {isMobile && panelMode === 'collapsed' && selectedNodes && (
+        <div className="absolute left-3 right-3 bottom-[92px] z-30 max-h-[42dvh] overflow-y-auto rounded-lg border border-[#30403A] bg-[#17211E]/95 backdrop-blur-md shadow-xl">
+          <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-[#30403A] bg-[#17211E]/95 px-3 py-2">
+            <span className="text-xs font-semibold uppercase tracking-widest text-[#78867D]">Selected Form</span>
+            <button
+              type="button"
+              onClick={() => setSelectedNodes(null)}
+              className="min-h-8 px-2 text-sm text-[#B9C2B8]"
+            >
+              Close
+            </button>
+          </div>
+          <div className="px-3 py-2">
+            {selectedNodes.map((node, i) => (
+              <div key={node.id} className={i > 0 ? 'border-t border-[#30403A] mt-2 pt-2' : ''}>
+                <p className="font-semibold text-[#F1ECE2] text-base leading-snug">{node.lemma}</p>
+                <p className="text-[#D0A06B] text-xs mt-0.5">{node.language}</p>
+                {node.era !== null && <p className="text-[#78867D] text-xs mt-0.5">{eraLabel(node.era)}</p>}
+                {node.historical_note && (
+                  <p className="text-[#B9C2B8] text-xs mt-1 leading-relaxed">{node.historical_note}</p>
+                )}
+                <p className="text-[#78867D] text-[10px] mt-1">source: {node.source}</p>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>
