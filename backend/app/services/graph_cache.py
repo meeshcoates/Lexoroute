@@ -205,6 +205,26 @@ class GraphCache:
                 source=source, word=word, lang=lang,
             )
 
+    async def shares_ancestry(
+        self, word1: str, lang1: str, word2: str, lang2: str, source: str
+    ) -> bool:
+        """Return True if the two query trees share at least one EtymNode (i.e. are genuine cognates)."""
+        async with self._driver.session(database=self._db) as session:
+            result = await session.run(
+                """
+                MATCH (q1:Query {word: $word1, lang: $lang1, source: $source})-[:HAS_ROOT]->(r1)
+                MATCH (q2:Query {word: $word2, lang: $lang2, source: $source})-[:HAS_ROOT]->(r2)
+                MATCH (r1)<-[:DERIVED_FROM*0..20]-(n1)
+                MATCH (r2)<-[:DERIVED_FROM*0..20]-(n2)
+                WHERE n1.key = n2.key
+                RETURN true AS shared
+                LIMIT 1
+                """,
+                word1=word1, lang1=lang1, word2=word2, lang2=lang2, source=source,
+            )
+            record = await result.single()
+            return record is not None
+
     async def finish_concept_group(self, word: str, lang: str, source: str) -> None:
         async with self._driver.session(database=self._db) as session:
             await session.run(

@@ -50,8 +50,12 @@ async def expand_word(
                     existing = result
 
             if existing:
-                await cache.add_to_concept_group(word, lang, source, translated, target_lang)
-                log.info("expanded %s → %s [%s]", word, translated, target_lang)
+                related = await cache.shares_ancestry(word, lang, translated, target_lang, source)
+                if related:
+                    await cache.add_to_concept_group(word, lang, source, translated, target_lang)
+                    log.info("expanded %s → %s [%s]", word, translated, target_lang)
+                else:
+                    log.info("skipped %s → %s [%s]: no shared ancestry", word, translated, target_lang)
         except Exception:
             log.warning("expansion failed for %s [%s]", word, target_lang, exc_info=True)
 

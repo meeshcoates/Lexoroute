@@ -18,9 +18,10 @@ export function EtymologyPanel({ root }: Props) {
   const mappedCount = nodes.filter(node => node.coordinates !== null).length
 
   return (
-    <div className="absolute right-0 top-0 bottom-0 w-64 overflow-y-auto z-20
-      bg-[#17211E]/93 backdrop-blur-md border-l border-[#30403A]">
-      <div className="p-4">
+    <div className="shrink-0 h-[34dvh] min-h-40 w-full overflow-y-auto z-20
+      bg-[#17211E]/93 backdrop-blur-md border-t border-[#30403A]
+      md:absolute md:right-0 md:top-0 md:bottom-0 md:h-auto md:w-64 md:border-t-0 md:border-l">
+      <div className="p-3 md:p-4">
         <div className="mb-4">
           <p className="text-[10px] font-semibold uppercase tracking-widest text-[#78867D]">
             Etymology Chain

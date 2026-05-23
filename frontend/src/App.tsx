@@ -80,13 +80,15 @@ function EtymologyApp() {
       />
 
       {/* Map area */}
-      <div className="flex-1 relative">
-        <EtymologyMap
-          root={data?.root ?? null}
-          familyEntries={familyEntries}
-          familyExpanding={familyExpanding}
-        />
-        <EmptyState loading={isLoading} searched={!!searchWord} />
+      <div className="flex-1 min-h-0 relative flex flex-col md:block">
+        <div className="relative flex-1 min-h-0 md:absolute md:inset-0">
+          <EtymologyMap
+            root={data?.root ?? null}
+            familyEntries={familyEntries}
+            familyExpanding={familyExpanding}
+          />
+          <EmptyState loading={isLoading} searched={!!searchWord} />
+        </div>
         {data && <EtymologyPanel root={data.root} />}
       </div>
     </div>

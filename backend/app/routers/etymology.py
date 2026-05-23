@@ -3,6 +3,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Query, Request
 import httpx
+from slowapi.util import get_remote_address
 
 from app.config import settings
 from app.limiter import limiter
@@ -37,23 +38,22 @@ def _get_translator(request: Request):
     return getattr(request.app.state, "translator", None)
 
 
-def _is_non_llm_request(request: Request) -> bool:
-    return request.query_params.get("source", "combined") != "llm"
+def _rate_limit_key(request: Request) -> str:
+    source = request.query_params.get("source", "combined")
+    return f"{get_remote_address(request)}|{source}"
 
 
-def _is_llm_request(request: Request) -> bool:
-    return request.query_params.get("source", "combined") == "llm"
+def _rate_limit_for_source(key: str) -> str:
+    # Slowapi passes key_func(request) to callable limits whose parameter is named "key".
+    source = key.rsplit("|", 1)[-1]
+    return settings.rate_limit_ai if source == "llm" else settings.rate_limit_api
 
 
 @router.get("/etymology", response_model=EtymologyResponse)
 @limiter.limit(
-    settings.rate_limit_api,
-    exempt_when=_is_llm_request,
-)
-@limiter.limit(
-    settings.rate_limit_ai,
-    error_message="AI lookup rate limit exceeded. Please try again shortly.",
-    exempt_when=_is_non_llm_request,
+    _rate_limit_for_source,
+    key_func=_rate_limit_key,
+    error_message="Rate limit exceeded. Please try again shortly.",
 )
 async def etymology(
     request: Request,
