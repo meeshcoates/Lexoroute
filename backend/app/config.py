@@ -17,9 +17,29 @@ class Settings(BaseSettings):
     wikimedia_user_agent: str = "Lexoroute/0.1 (https://lexoroute-latest.onrender.com)"
     rate_limit_ai: str = "5/minute"
     rate_limit_api: str = "30/minute"
-    translation_engine: str = "mymemory"
+    translation_engine: str = "wikidata"
     mymemory_email: str | None = None
-    expand_langs: list[str] = ["fr", "de", "es", "it", "pt", "nl", "ru", "ar", "fa", "tr", "ja", "ko", "zh"]
+    # Atlas mode: show the word in every language with its own origin tree, not
+    # just genetic cognates — so non-IE languages are intentionally included.
+    # Regionally diverse: Europe, Middle East, South Asia, Africa, East Asia.
+    expand_langs: list[str] = [
+        # Germanic
+        "de", "nl", "sv", "da", "nb",
+        # Romance / Southern Europe
+        "fr", "it", "es", "pt", "ro", "ca",
+        # Slavic
+        "ru", "pl", "uk", "cs",
+        # Other European
+        "el", "fi", "hu", "tr",
+        # Middle East
+        "ar", "he", "fa",
+        # South Asia
+        "hi", "bn",
+        # Africa
+        "sw", "ha", "am", "yo", "zu",
+        # East Asia
+        "zh", "ko", "ja",
+    ]
 
 
 settings = Settings()

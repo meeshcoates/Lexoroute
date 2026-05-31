@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 from neo4j import AsyncGraphDatabase, AsyncDriver
@@ -8,6 +9,12 @@ from neo4j import AsyncGraphDatabase, AsyncDriver
 from app.models.etymology import EtymologyNode, EtymologyResponse, FamilyEntry, FamilyResponse
 
 log = logging.getLogger(__name__)
+
+# Bumped whenever expansion logic changes meaningfully, forcing a one-time
+# re-expansion of every existing ConceptGroup.
+#   v2 = atlas mode (all languages, no shared-ancestry filter, Wikidata labels)
+#   v3 = concept disambiguation fix (avoid proper-noun decoys e.g. 'meat'→Meath)
+EXPAND_VERSION = 3
 
 
 def _key(lemma: str, language_qid: str) -> str:
@@ -35,7 +42,9 @@ def _flatten(node: EtymologyNode, parent_key: str | None = None) -> tuple[list[d
     edges: list[dict] = []
     key = _key(node.lemma, node.language_qid)
     nodes.append(_node_props(node))
-    if parent_key:
+    # Skip self-loops (a node whose parent shares its lemma+qid) — they create
+    # cycles in the global EtymNode graph and crash the recursive reader.
+    if parent_key and parent_key != key:
         edges.append({"child_key": key, "parent_key": parent_key})
     for child in node.children:
         n, e = _flatten(child, key)
@@ -112,9 +121,20 @@ class GraphCache:
         for r in edge_records:
             children_map.setdefault(r["parent_key"], []).append(r["child_key"])
 
+        # The global EtymNode graph can contain cycles (contradictory chains
+        # merged by lemma+qid across many words) and diamonds. Build each node at
+        # most once so the reader terminates and stays linear.
+        built: set[str] = set()
+
         def build(key: str) -> EtymologyNode:
+            built.add(key)
             p = nodes_by_key[key]
             lat, lng = p.get("lat"), p.get("lng")
+            children = [
+                build(ck)
+                for ck in children_map.get(key, [])
+                if ck not in built and ck in nodes_by_key
+            ]
             return EtymologyNode(
                 id=p["id"],
                 lemma=p["lemma"],
@@ -124,7 +144,7 @@ class GraphCache:
                 coordinates=(lat, lng) if lat is not None else None,
                 source=p["source"],
                 historical_note=p.get("historical_note"),
-                children=[build(ck) for ck in children_map.get(key, [])],
+                children=children,
             )
 
         root = build(root_key)
@@ -168,22 +188,54 @@ class GraphCache:
             await session.execute_write(_write)
 
     async def should_expand(self, word: str, lang: str, source: str) -> bool:
-        """Return True if no ConceptGroup exists yet for this query."""
+        """Return True if expansion should run.
+
+        Re-expands when: never expanded; the stored expansion predates the current
+        EXPAND_VERSION (logic changed); or a previous run found zero entries and is
+        older than 24 h (guards against stale empty results from since-fixed bugs).
+        """
         async with self._driver.session(database=self._db) as session:
             result = await session.run(
-                "MATCH (cg:ConceptGroup {primary_word: $word, primary_lang: $lang, source: $source}) "
-                "RETURN cg.status AS status",
+                """
+                MATCH (cg:ConceptGroup {primary_word: $word, primary_lang: $lang, source: $source})
+                OPTIONAL MATCH (cg)-[r:INCLUDES {is_primary: false}]->(q:Query)
+                RETURN cg.status AS status,
+                       coalesce(cg.expanded_at, 0) AS expanded_at,
+                       coalesce(cg.expand_version, 0) AS version,
+                       count(r) AS found_count
+                """,
                 word=word, lang=lang, source=source,
             )
             record = await result.single()
-            return record is None
+
+        if record is None:
+            return True  # Never expanded
+
+        if record["status"] == "expanding":
+            return False  # Currently in progress
+
+        if record["version"] != EXPAND_VERSION:
+            return True  # Expanded under older logic — refresh
+
+        # If it finished with no results, allow one retry after 24 h
+        if record["found_count"] == 0:
+            age_ms = time.time() * 1000 - (record["expanded_at"] or 0)
+            return age_ms > 86_400_000
+
+        return False
 
     async def init_concept_group(self, word: str, lang: str, source: str) -> None:
         async with self._driver.session(database=self._db) as session:
             await session.run(
                 """
                 MERGE (cg:ConceptGroup {primary_word: $word, primary_lang: $lang, source: $source})
-                ON CREATE SET cg.created_at = datetime(), cg.status = 'expanding'
+                ON CREATE SET cg.created_at = datetime()
+                SET cg.status = 'expanding'
+                WITH cg
+                // Clear stale secondary entries so a re-expansion replaces them
+                // cleanly (e.g. wrong-concept results from a since-fixed bug).
+                OPTIONAL MATCH (cg)-[stale:INCLUDES {is_primary: false}]->()
+                DELETE stale
                 WITH cg
                 MATCH (q:Query {word: $word, lang: $lang, source: $source})
                 MERGE (cg)-[:INCLUDES {is_primary: true}]->(q)
@@ -228,9 +280,15 @@ class GraphCache:
     async def finish_concept_group(self, word: str, lang: str, source: str) -> None:
         async with self._driver.session(database=self._db) as session:
             await session.run(
-                "MATCH (cg:ConceptGroup {primary_word: $word, primary_lang: $lang, source: $source}) "
-                "SET cg.status = 'done'",
+                """
+                MATCH (cg:ConceptGroup {primary_word: $word, primary_lang: $lang, source: $source})
+                OPTIONAL MATCH (cg)-[r:INCLUDES {is_primary: false}]->(q:Query)
+                WITH cg, count(r) AS found
+                SET cg.status = 'done', cg.found_count = found,
+                    cg.expanded_at = $ts, cg.expand_version = $version
+                """,
                 word=word, lang=lang, source=source,
+                ts=int(time.time() * 1000), version=EXPAND_VERSION,
             )
 
     async def get_family(self, word: str, lang: str, source: str) -> FamilyResponse | None:

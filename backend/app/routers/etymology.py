@@ -66,46 +66,48 @@ async def etymology(
 
     clean_word = word.lower().strip()
     cache = get_graph_cache(request)
+    result: EtymologyResponse | None = None
 
     # Cache hit
     if cache:
         try:
-            cached = await cache.get(clean_word, lang, source)
-            if cached:
+            result = await cache.get(clean_word, lang, source)
+            if result:
                 log.info("cache hit: %s [%s/%s]", clean_word, lang, source)
-                return cached
         except Exception:
             log.warning("graph cache read failed", exc_info=True)
 
-    # Fetch from source
-    if source == "llm":
-        if _llm_source is None:
-            raise HTTPException(status_code=503, detail="LLM source not configured (add OPENAI_API_KEY to .env)")
-        result = await _llm_source.build_response(clean_word, lang)
-    else:
-        src = _SOURCES[source]
-        try:
-            result = await get_etymology(word=clean_word, lang_code=lang, source=src)
-        except httpx.TimeoutException:
-            raise HTTPException(status_code=408, detail="Wikidata query timed out")
-        except httpx.HTTPStatusError as e:
-            raise HTTPException(status_code=502, detail=f"Wikidata error: {e.response.status_code}")
-
+    # Fetch from source on cache miss
     if result is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No etymology found for '{word}' in language '{lang}'",
-        )
+        if source == "llm":
+            if _llm_source is None:
+                raise HTTPException(status_code=503, detail="LLM source not configured (add OPENAI_API_KEY to .env)")
+            result = await _llm_source.build_response(clean_word, lang)
+        else:
+            src = _SOURCES[source]
+            try:
+                result = await get_etymology(word=clean_word, lang_code=lang, source=src)
+            except httpx.TimeoutException:
+                raise HTTPException(status_code=408, detail="Wikidata query timed out")
+            except httpx.HTTPStatusError as e:
+                raise HTTPException(status_code=502, detail=f"Wikidata error: {e.response.status_code}")
 
-    # Store in cache
-    if cache:
-        try:
-            await cache.store(clean_word, lang, source, result)
-            log.info("cached: %s [%s/%s]", clean_word, lang, source)
-        except Exception:
-            log.warning("graph cache write failed", exc_info=True)
+        if result is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No etymology found for '{word}' in language '{lang}'",
+            )
 
-    # Trigger background expansion (non-LLM + cache available only)
+        # Store in cache
+        if cache:
+            try:
+                await cache.store(clean_word, lang, source, result)
+                log.info("cached: %s [%s/%s]", clean_word, lang, source)
+            except Exception:
+                log.warning("graph cache write failed", exc_info=True)
+
+    # Trigger background expansion — runs on cache hit AND miss, so a word
+    # expanded under older logic re-expands once should_expand detects it.
     if cache and source != "llm":
         translator = _get_translator(request)
         if translator:
