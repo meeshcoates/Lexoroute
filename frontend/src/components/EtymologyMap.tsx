@@ -146,7 +146,11 @@ function flattenTree(
   }
 }
 
-function buildAllFlat(primaryRoot: EtymologyNode | null, familyEntries: FamilyEntry[]) {
+function buildAllFlat(
+  primaryRoot: EtymologyNode | null,
+  familyEntries: FamilyEntry[],
+  primaryLanguage: string,
+) {
   const nodes: FlatNode[] = []
   const edges: FlatEdge[] = []
 
@@ -154,7 +158,7 @@ function buildAllFlat(primaryRoot: EtymologyNode | null, familyEntries: FamilyEn
 
   // Determine primary lang from family if available
   const primaryEntry = familyEntries.find(e => e.is_primary)
-  const primaryLang = primaryEntry?.lang ?? 'en'
+  const primaryLang = primaryEntry?.lang ?? primaryLanguage
 
   // Flatten primary tree
   flattenTree(primaryRoot, null, nodes, edges, primaryLang, true)
@@ -208,6 +212,7 @@ interface TooltipState { nodes: EtymologyNode[]; x: number; y: number }
 
 interface Props {
   root: EtymologyNode | null
+  primaryLanguage: string
   familyEntries?: FamilyEntry[]
   familyExpanding?: boolean
   panelMode?: SheetMode | null
@@ -229,6 +234,7 @@ function useIsMobile() {
 
 export function EtymologyMap({
   root,
+  primaryLanguage,
   familyEntries = [],
   familyExpanding = false,
   panelMode = null,
@@ -245,8 +251,8 @@ export function EtymologyMap({
   const animStartEraRef = useRef<number>(0)
 
   const { nodes, edges } = useMemo(
-    () => buildAllFlat(root, familyEntries),
-    [root, familyEntries],
+    () => buildAllFlat(root, familyEntries, primaryLanguage),
+    [root, familyEntries, primaryLanguage],
   )
 
   const eraRange = useMemo(() => {

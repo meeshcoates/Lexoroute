@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from 'react'
+import { LANGUAGE_OPTIONS, type LanguageCode } from '../languages'
 
 interface Props {
   onSearch: (word: string) => void
+  language: LanguageCode
+  onLanguageChange: (language: LanguageCode) => void
   loading: boolean
 }
 
-export function SearchBar({ onSearch, loading }: Props) {
+export function SearchBar({ onSearch, language, onLanguageChange, loading }: Props) {
   const [value, setValue] = useState('')
 
   function handleSubmit(e: FormEvent) {
@@ -16,6 +19,20 @@ export function SearchBar({ onSearch, loading }: Props) {
 
   return (
     <form onSubmit={handleSubmit} className="flex gap-2">
+      <label className="sr-only" htmlFor="search-language">Input language</label>
+      <select
+        id="search-language"
+        value={language}
+        onChange={e => onLanguageChange(e.target.value as LanguageCode)}
+        disabled={loading}
+        className="w-[7.5rem] sm:w-[9rem] shrink-0 px-2.5 py-2.5 sm:py-2 rounded-lg bg-[#1D2925] border border-[#30403A]
+          text-sm text-[#F1ECE2] focus:outline-none focus:border-[#3BAF95]
+          disabled:opacity-50 transition-colors"
+      >
+        {LANGUAGE_OPTIONS.map(lang => (
+          <option key={lang.code} value={lang.code}>{lang.name}</option>
+        ))}
+      </select>
       <input
         type="text"
         value={value}

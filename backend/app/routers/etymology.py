@@ -7,7 +7,7 @@ from slowapi.util import get_remote_address
 
 from app.config import settings
 from app.limiter import limiter
-from app.models.etymology import EtymologyResponse, FamilyResponse
+from app.models.etymology import EtymologyResponse, FamilyResponse, RecentSearchesResponse
 from app.services.etymology_service import get_etymology
 from app.services.graph_cache import get_graph_cache
 from app.services.sources.combined import CombinedSource
@@ -124,7 +124,30 @@ async def etymology(
             except Exception:
                 log.warning("failed to trigger expansion", exc_info=True)
 
+        # Record the user-initiated search for the "recently explored" feed.
+        try:
+            await cache.record_search(clean_word, lang, source)
+        except Exception:
+            log.warning("failed to record recent search", exc_info=True)
+
     return result
+
+
+@router.get("/recent", response_model=RecentSearchesResponse)
+@limiter.limit("60/minute")
+async def recent_searches(
+    request: Request,
+    limit: int = Query(default=12, ge=1, le=50),
+) -> RecentSearchesResponse:
+    cache = get_graph_cache(request)
+    if not cache:
+        return RecentSearchesResponse(searches=[])
+    try:
+        rows = await cache.get_recent(limit)
+    except Exception:
+        log.warning("recent searches read failed", exc_info=True)
+        return RecentSearchesResponse(searches=[])
+    return RecentSearchesResponse(searches=rows)
 
 
 @router.get("/etymology/family", response_model=FamilyResponse)

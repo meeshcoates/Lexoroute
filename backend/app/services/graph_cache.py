@@ -291,6 +291,46 @@ class GraphCache:
                 ts=int(time.time() * 1000), version=EXPAND_VERSION,
             )
 
+    async def record_search(self, word: str, lang: str, source: str) -> None:
+        """Mark a Query as user-initiated and bump its recency + count.
+
+        Only the router calls this (the word a person actually typed), so the
+        many secondary Query nodes created during expansion never get a
+        searched_at and stay out of the 'recently explored' feed.
+        """
+        async with self._driver.session(database=self._db) as session:
+            await session.run(
+                """
+                MERGE (q:Query {word: $word, lang: $lang, source: $source})
+                ON CREATE SET q.created_at = datetime()
+                SET q.searched_at = datetime(),
+                    q.search_count = coalesce(q.search_count, 0) + 1
+                """,
+                word=word, lang=lang, source=source,
+            )
+
+    async def get_recent(self, limit: int = 12) -> list[dict]:
+        """Most recently searched distinct words (newest first), excluding LLM
+        lookups — re-running those would silently incur AI cost on click."""
+        async with self._driver.session(database=self._db) as session:
+            result = await session.run(
+                """
+                MATCH (q:Query)
+                WHERE q.searched_at IS NOT NULL AND q.source <> 'llm'
+                WITH q ORDER BY q.searched_at DESC
+                WITH q.word AS word, head(collect(q)) AS rq
+                RETURN word,
+                       rq.lang AS lang,
+                       rq.source AS source,
+                       coalesce(rq.search_count, 1) AS count,
+                       rq.searched_at.epochMillis AS searched_at_ms
+                ORDER BY searched_at_ms DESC
+                LIMIT $limit
+                """,
+                limit=limit,
+            )
+            return await result.data()
+
     async def get_family(self, word: str, lang: str, source: str) -> FamilyResponse | None:
         async with self._driver.session(database=self._db) as session:
             result = await session.run(

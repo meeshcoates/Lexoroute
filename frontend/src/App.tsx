@@ -1,32 +1,55 @@
-import { useState } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { SearchBar } from './components/SearchBar'
 import { EtymologyMap } from './components/EtymologyMap'
 import { EtymologyPanel, type SheetMode } from './components/EtymologyPanel'
 import { SourceSelector } from './components/SourceSelector'
 import { ExpansionStatus } from './components/ExpansionStatus'
+import { RecentSearches } from './components/RecentSearches'
 import { useEtymology } from './hooks/useEtymology'
 import { useEtymologyFamily } from './hooks/useEtymologyFamily'
 import type { SourceId } from './api/etymology'
+import { DEFAULT_LANGUAGE, type LanguageCode } from './languages'
 import type { EtymologyNode } from './types/etymology'
 
 const queryClient = new QueryClient()
 
 function EtymologyApp() {
+  const queryClient = useQueryClient()
   const [searchWord, setSearchWord] = useState<string | null>(null)
+  const [language, setLanguage] = useState<LanguageCode>(DEFAULT_LANGUAGE)
   const [source, setSource] = useState<SourceId>('combined')
   const [sheetMode, setSheetMode] = useState<SheetMode>('collapsed')
-  const { data, isLoading, error } = useEtymology(searchWord, source)
+  const { data, isLoading, error } = useEtymology(searchWord, language, source)
   const { data: familyData, isFetching: familyFetching } = useEtymologyFamily(
-    searchWord, 'en', source, !!data,
+    searchWord, language, source, !!data,
   )
   const familyEntries = familyData?.entries ?? []
   const familyExpanding = familyData?.status === 'expanding'
   const isSearchingLangs = source !== 'llm' && !!data && (familyFetching || familyExpanding)
 
+  // Surface a completed search in the live feed right away, rather than waiting
+  // for the next poll.
+  useEffect(() => {
+    if (data) queryClient.invalidateQueries({ queryKey: ['recent-searches'] })
+  }, [data, queryClient])
+
   function handleSearch(word: string) {
     setSheetMode('collapsed')
     setSearchWord(word)
+  }
+
+  function handleHome() {
+    setSheetMode('collapsed')
+    setSearchWord(null)
+  }
+
+  function handleRecentSelect(word: string, lang: LanguageCode, src: SourceId) {
+    // Re-run with the source the word was originally explored under so the
+    // cached result is reused. ('llm' is filtered out server-side.)
+    setLanguage(lang)
+    if (src !== 'llm') setSource(src)
+    handleSearch(word)
   }
 
   return (
@@ -36,12 +59,25 @@ function EtymologyApp() {
         <div className="max-w-2xl mx-auto flex flex-col gap-2">
           <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2">
             <div className="flex items-baseline gap-3 min-w-0">
-              <h1 className="text-lg sm:text-xl font-semibold text-[#F1ECE2] tracking-tight shrink-0">Etymology Map</h1>
+              <button
+                type="button"
+                onClick={handleHome}
+                title="Back to recent searches"
+                className="text-lg sm:text-xl font-semibold text-[#F1ECE2] tracking-tight shrink-0
+                  hover:text-[#3BAF95] transition-colors cursor-pointer"
+              >
+                Etymology Map
+              </button>
               <span className="hidden sm:inline text-[#78867D] text-sm truncate">trace a word through history</span>
             </div>
             <SourceSelector value={source} onChange={setSource} />
           </div>
-          <SearchBar onSearch={handleSearch} loading={isLoading} />
+          <SearchBar
+            onSearch={handleSearch}
+            language={language}
+            onLanguageChange={setLanguage}
+            loading={isLoading}
+          />
         </div>
       </header>
 
@@ -91,12 +127,14 @@ function EtymologyApp() {
         <div className="absolute inset-0">
           <EtymologyMap
             root={data?.root ?? null}
+            primaryLanguage={language}
             familyEntries={familyEntries}
             familyExpanding={familyExpanding}
             panelMode={data ? sheetMode : null}
           />
           <EmptyState loading={isLoading} searched={!!searchWord} />
         </div>
+        <RecentSearches key={data ? 'result' : 'home'} onSelect={handleRecentSelect} hasResult={!!data} />
         {data && (
           <EtymologyPanel
             root={data.root}

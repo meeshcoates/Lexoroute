@@ -5,7 +5,42 @@ from app.services import sparql as sparql_client
 
 logger = logging.getLogger(__name__)
 
-_LANG_QIDS = {"en": "Q1860", "fr": "Q150", "de": "Q188", "es": "Q1321"}
+_LANG_QIDS = {
+    "en": "Q1860",
+    "fr": "Q150",
+    "de": "Q188",
+    "es": "Q1321",
+    "it": "Q652",
+    "pt": "Q5146",
+    "nl": "Q7411",
+    "ru": "Q7918",
+    "ar": "Q13955",
+    "fa": "Q9129",
+    "tr": "Q256",
+    "hi": "Q11059",
+    "he": "Q9288",
+    "bn": "Q9610",
+    "sv": "Q9027",
+    "pl": "Q809",
+    "uk": "Q8798",
+    "ca": "Q7026",
+    "gl": "Q9307",
+    "ro": "Q7913",
+    "da": "Q9035",
+    "nb": "Q9043",
+    "cs": "Q9056",
+    "fi": "Q1412",
+    "hu": "Q9067",
+    "el": "Q36510",
+    "sw": "Q7838",
+    "ha": "Q56475",
+    "am": "Q28244",
+    "yo": "Q34311",
+    "zu": "Q10179",
+    "zh": "Q7850",
+    "ko": "Q9176",
+    "ja": "Q5287",
+}
 
 # Find the Wikidata lexeme ID for a given word + language.
 # Lexemes with a P5191 (derived-from) link are sorted first so we prefer
@@ -58,7 +93,10 @@ LIMIT 50
 
 class WikidataSource:
     async def fetch_edges(self, word: str, lang_code: str) -> list[RawEtymologyEdge]:
-        lang_qid = _LANG_QIDS.get(lang_code, "Q1860")
+        lang_qid = _LANG_QIDS.get(lang_code)
+        if not lang_qid:
+            logger.info("Unsupported Wikidata lexeme language: %s", lang_code)
+            return []
 
         # Step 1: find the starting lexeme ID
         lex_rows = await sparql_client.query(

@@ -41,3 +41,15 @@ class FamilyEntry(BaseModel):
 class FamilyResponse(BaseModel):
     entries: list[FamilyEntry]
     status: str  # "expanding" | "done"
+
+
+class RecentSearch(BaseModel):
+    word: str
+    lang: str
+    source: str
+    count: int
+    searched_at_ms: int
+
+
+class RecentSearchesResponse(BaseModel):
+    searches: list[RecentSearch]

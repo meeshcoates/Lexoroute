@@ -170,9 +170,15 @@ def _parse_chain(word: str, lang_code: str, wikitext: str) -> list[RawEtymologyE
         rf"==\s*{re.escape(lang_name)}\s*==\n(.*?)(?=\n==\s*\w|\Z)",
         wikitext, re.DOTALL,
     )
-    # Fall back to full text only when the language has a single section (e.g. a
-    # rare language where the target word is the only entry on the page).
-    section = lang_match.group(1) if lang_match else wikitext
+    if not lang_match:
+        # If Wiktionary has language sections but not the requested one, this
+        # word is not attested for the requested language. Do not parse another
+        # language's etymology and label it as lang_code.
+        if re.search(r"^==\s*[^=\n]+?\s*==\s*$", wikitext, re.MULTILINE):
+            return []
+        section = wikitext
+    else:
+        section = lang_match.group(1)
 
     # Find the first Etymology (sub)section
     ety_match = re.search(

@@ -27,3 +27,15 @@ export interface FamilyResponse {
   entries: FamilyEntry[]
   status: 'expanding' | 'done'
 }
+
+export interface RecentSearch {
+  word: string
+  lang: string
+  source: string
+  count: number
+  searched_at_ms: number
+}
+
+export interface RecentSearchesResponse {
+  searches: RecentSearch[]
+}

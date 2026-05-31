@@ -16,25 +16,53 @@ _WIKIDATA_API = "https://www.wikidata.org/w/api.php"
 _cache: dict[str, tuple[float, dict[str, str]]] = {}
 
 
-def _pick_concept(hits: list[dict], word: str) -> str | None:
-    """Choose the concept item from search hits.
+def _pick_concept(hits: list[dict], word: str, source_lang: str) -> str | None:
+    """Choose the concept item from search hits — or None if none is trustworthy.
 
-    wbsearchentities fuzzy-matches aliases, so the top hit for a common noun is
-    often a proper-noun decoy (e.g. 'meat' → 'County Meath', 'milk' → the film).
-    Wikidata labels common-noun concepts in lowercase and proper nouns in title
-    case, so a case-sensitive exact label match on the (lowercased) query reliably
-    selects the concept over surnames, films, bands, and place names."""
-    # 1. exact label match, case-sensitive — prefers lowercase common-noun concepts
+    wbsearchentities fuzzy-matches labels and aliases across *all* languages, so
+    the top hit is frequently a decoy. Two failure modes we must reject:
+
+    - Proper-noun decoys (e.g. 'meat' → 'County Meath', 'milk' → the film).
+    - Cross-language fuzzy aliases (e.g. the Persian 'یار' searched as English
+      prefix-matches the Central Kurdish alias of 'association football', filling
+      the whole atlas with football). These betray themselves via the `match`
+      block: `match.language` is some other language, not the one we searched.
+
+    So we only trust a hit that matched **in the search language** with the exact
+    query text (label first, then alias to keep synonyms like soccer→football),
+    plus a plain exact-label fallback. If nothing qualifies we return None and the
+    caller skips expansion — far better than a confidently wrong concept."""
+    wl = word.casefold()
+
+    def src_match(h: dict, match_type: str, *, fold: bool) -> bool:
+        m = h.get("match", {})
+        if m.get("type") != match_type or m.get("language") != source_lang:
+            return False
+        text = m.get("text") or ""
+        return text.casefold() == wl if fold else text == word
+
+    def label_eq(h: dict, *, fold: bool) -> bool:
+        label = h.get("label") or ""
+        return label.casefold() == wl if fold else label == word
+
+    # Tier 1 — case-sensitive exact match in the search language. The router
+    # lowercases the query, and Wikidata labels common-noun concepts in lowercase
+    # but proper nouns in Title Case, so this prefers 'peach' (fruit) over the
+    # 'Peach' surname/colour/character hits that rank above it.
     for h in hits:
-        if h.get("label") == word:
+        if src_match(h, "label", fold=False) or label_eq(h, fold=False):
             return h["id"]
-    # 2. exact label match, case-insensitive
-    wl = word.lower()
+    # Tier 2 — case-insensitive exact label match in the search language.
     for h in hits:
-        if h.get("label", "").lower() == wl:
+        if src_match(h, "label", fold=True) or label_eq(h, fold=True):
             return h["id"]
-    # 3. fall back to the top hit
-    return hits[0]["id"] if hits else None
+    # Tier 3 — exact alias match in the search language, keeping synonyms (soccer→football).
+    for h in hits:
+        if src_match(h, "alias", fold=True):
+            return h["id"]
+    # Tier 4 — nothing matched in the search language; refuse rather than return a
+    # fuzzy cross-language decoy (e.g. 'یار' prefix-matching a Kurdish football alias).
+    return None
 
 
 async def _resolve_labels(word: str, source_lang: str) -> dict[str, str]:
@@ -60,7 +88,7 @@ async def _resolve_labels(word: str, source_lang: str) -> dict[str, str]:
                 "type": "item", "limit": 10, "format": "json",
             })
             hits = search.json().get("search", [])
-            qid = _pick_concept(hits, word)
+            qid = _pick_concept(hits, word, source_lang)
             if qid:
                 ent = await client.get(_WIKIDATA_API, params={
                     "action": "wbgetentities", "ids": qid, "props": "labels", "format": "json",
