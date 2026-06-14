@@ -285,6 +285,46 @@ def test_senses_endpoint_returns_candidates(monkeypatch, index_path):
     assert sorted({s["etymology_group"] for s in body["senses"]}) == ["1", "2"]
 
 
+async def test_fetch_edges_sense_selects_etymology(source):
+    """?sense=<group> traces that specific etymology of the head word."""
+    two = await source.fetch_edges("date", "en", sense="2")
+    lemmas2 = {n.lemma for n in two.nodes}
+    assert "date-time" in lemmas2 and "date-fruit" not in lemmas2
+
+    one = await source.fetch_edges("date", "en", sense="1")
+    lemmas1 = {n.lemma for n in one.nodes}
+    assert "date-fruit" in lemmas1 and "date-time" not in lemmas1
+
+
+async def test_fetch_edges_sense_none_uses_default(source):
+    """No sense → deterministic default (lowest etymology number = #1)."""
+    result = await source.fetch_edges("date", "en")
+    lemmas = {n.lemma for n in result.nodes}
+    assert "date-fruit" in lemmas and "date-time" not in lemmas
+
+
+async def test_fetch_edges_unknown_sense_falls_back(source):
+    """A non-existent group falls back to the default rather than erroring/empty."""
+    result = await source.fetch_edges("date", "en", sense="99")
+    assert any(n.lemma == "date-fruit" for n in result.nodes)
+
+
+def test_v2_sense_param_traces_chosen_etymology(monkeypatch, index_path):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    import app.routers.etymology as ety
+
+    monkeypatch.setitem(ety._SOURCES, "wiktextract", WiktextractSource(index_path=index_path))
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.get(
+        "/api/etymology/v2",
+        params={"word": "date", "lang": "en", "source": "wiktextract", "sense": "2"},
+    )
+    assert resp.status_code == 200
+    lemmas = {n["lemma"] for n in resp.json()["nodes"]}
+    assert "date-time" in lemmas and "date-fruit" not in lemmas
+
+
 def test_senses_endpoint_empty_without_index(monkeypatch, tmp_path):
     """No index → 200 with empty senses (frontend traces silently), never 404/500."""
     from fastapi.testclient import TestClient

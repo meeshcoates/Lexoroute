@@ -127,14 +127,21 @@ async def etymology_v2(
     word: str = Query(..., min_length=1, max_length=100),
     lang: str = Query(default="en", min_length=2, max_length=10),
     source: str = Query(default="combined", pattern="^(combined|wikidata|wiktionary|wiktextract)$"),
+    sense: str | None = Query(default=None, max_length=20),
 ) -> GraphResponse:
     clean_word = word.strip()
     cache = get_graph_cache(request)
     graph: GraphResponse | None = None
 
+    # Phase 4: a sense-specific trace (?sense=) bypasses the cache. The query
+    # snapshot is keyed by (word, lang, source, mode) with no sense dimension yet,
+    # so caching distinct senses under one key would cross-pollute. Fetch fresh
+    # instead; full sense-keyed caching arrives with sense-based identity.
+    use_cache = cache is not None and sense is None
+
     # Phase-2: serve from the query-scoped snapshot on a hit.
     # The v2 endpoint NEVER reads the old tree cache (avoid serving polluted data).
-    if cache:
+    if use_cache:
         try:
             graph = await cache.get_graph(clean_word, lang, source)
             if graph:
@@ -146,7 +153,7 @@ async def etymology_v2(
     if graph is None:
         src = _SOURCES[source]
         try:
-            raw = await src.fetch_edges(clean_word, lang)
+            raw = await src.fetch_edges(clean_word, lang, sense)
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"Source error: {exc}") from exc
 
@@ -158,7 +165,7 @@ async def etymology_v2(
 
         graph = graph_builder.build_graph(raw, word=clean_word)
 
-        if cache:
+        if use_cache:
             try:
                 await cache.store_graph(clean_word, lang, source, graph)
                 log.info("v2 snapshot stored: %s [%s/%s]", clean_word, lang, source)

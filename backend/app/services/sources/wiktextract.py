@@ -112,7 +112,9 @@ class WiktextractSource:
             _resolve_index_path(index_path or settings.wiktextract_index_path)
         )
 
-    async def fetch_edges(self, word: str, lang_code: str) -> RawEtymologyResult:
+    async def fetch_edges(
+        self, word: str, lang_code: str, sense: str | None = None
+    ) -> RawEtymologyResult:
         if not self._index.exists():
             logger.info("Wiktextract index not found at %s; source disabled", self._index.path)
             return RawEtymologyResult(
@@ -135,7 +137,7 @@ class WiktextractSource:
                 ],
             )
         # SQLite access is sync; keep the event loop free.
-        return await asyncio.to_thread(self._walk, word, lang_code)
+        return await asyncio.to_thread(self._walk, word, lang_code, sense)
 
     async def list_senses(self, word: str, lang_code: str) -> list[SenseCandidate]:
         """Sense candidates for the Phase-4 picker, read from the index.
@@ -164,9 +166,9 @@ class WiktextractSource:
 
     # -- internals (run in a worker thread) ---------------------------------
 
-    def _walk(self, word: str, lang_code: str) -> RawEtymologyResult:
+    def _walk(self, word: str, lang_code: str, sense: str | None = None) -> RawEtymologyResult:
         ctx = _WalkContext()
-        self._process(lang_code, word, 0, ctx)
+        self._process(lang_code, word, 0, ctx, target_group=sense)
         return RawEtymologyResult(
             nodes=list(ctx.nodes.values()),
             edges=ctx.edges,
@@ -202,7 +204,19 @@ class WiktextractSource:
             )
         return nid
 
-    def _process(self, lang_code: str, lemma: str, depth: int, ctx: "_WalkContext") -> str:
+    def _select_entry(self, entries: list[IndexEntry], target_group: str | None) -> IndexEntry | None:
+        """Pick the entry for the requested etymology group (Phase-4 sense), or
+        fall back to the deterministic default when none is requested/matches."""
+        if target_group:
+            for e in entries:
+                if (e.etymology_number or "1") == target_group:
+                    return e
+        return _pick_entry(entries)
+
+    def _process(
+        self, lang_code: str, lemma: str, depth: int, ctx: "_WalkContext",
+        target_group: str | None = None,
+    ) -> str:
         nid = self._ensure_node(ctx, lang_code, lemma)
         key = (lang_code, normalize_lemma(lemma))
         if key in ctx.visited or depth > settings.wiktextract_max_depth:
@@ -210,7 +224,9 @@ class WiktextractSource:
         ctx.visited.add(key)
 
         entries = self._index.get(lang_code, lemma)
-        rec = _pick_entry(entries)
+        # target_group only steers the searched head; ancestors (recursion below)
+        # trace their own single etymology.
+        rec = self._select_entry(entries, target_group)
         if rec is None:
             return nid
 

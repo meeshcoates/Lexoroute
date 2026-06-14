@@ -184,7 +184,10 @@ def _parse_chain(word: str, lang_code: str, wikitext: str) -> list[RawEtymologyE
 
 
 class WiktionarySource:
-    async def fetch_edges(self, word: str, lang_code: str) -> RawEtymologyResult:
+    async def fetch_edges(
+        self, word: str, lang_code: str, sense: str | None = None
+    ) -> RawEtymologyResult:
+        # `sense` is a Wiktextract-only selector (Phase 4); Wiktionary ignores it.
         wikitext = await _fetch_wikitext(word)
         if not wikitext:
             return RawEtymologyResult(edges=[])

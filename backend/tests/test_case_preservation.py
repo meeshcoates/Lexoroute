@@ -182,7 +182,7 @@ async def test_v2_records_recent_search(monkeypatch):
 
     recorded: list[tuple[str, str, str]] = []
 
-    async def _mock_fetch_edges(self, word: str, lang_code: str):
+    async def _mock_fetch_edges(self, word: str, lang_code: str, sense: str | None = None):
         return RawEtymologyResult(edges=[
             make_edge(
                 word,
@@ -236,7 +236,7 @@ async def test_v2_records_recent_search_on_cache_hit(monkeypatch):
     recorded: list[tuple[str, str, str]] = []
     fetch_calls: list[str] = []
 
-    async def _mock_fetch_edges(self, word: str, lang_code: str):
+    async def _mock_fetch_edges(self, word: str, lang_code: str, sense: str | None = None):
         fetch_calls.append(word)
         raise AssertionError("source must not be fetched on a cache hit")
 
@@ -288,7 +288,7 @@ async def test_router_passes_word_with_original_case(monkeypatch):
 
     from app.models.etymology import RawEtymologyResult
 
-    async def _mock_fetch_edges(self, word: str, lang_code: str):
+    async def _mock_fetch_edges(self, word: str, lang_code: str, sense: str | None = None):
         received.append(word)
         return RawEtymologyResult(edges=[])
 

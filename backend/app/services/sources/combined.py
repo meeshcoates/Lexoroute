@@ -118,7 +118,9 @@ class CombinedSource:
     them with the merged edges via its node universe.
     """
 
-    async def fetch_edges(self, word: str, lang_code: str) -> RawEtymologyResult:
+    async def fetch_edges(
+        self, word: str, lang_code: str, sense: str | None = None
+    ) -> RawEtymologyResult:
         labels = ["wikidata", "wiktionary"]
         coros = [
             _wikidata.fetch_edges(word, lang_code),
@@ -126,7 +128,8 @@ class CombinedSource:
         ]
         if settings.wiktextract_enabled:
             labels.append("wiktextract")
-            coros.append(_wiktextract.fetch_edges(word, lang_code))
+            # Only Wiktextract carries sense data, so the sense selector goes here.
+            coros.append(_wiktextract.fetch_edges(word, lang_code, sense))
 
         results = await asyncio.gather(*coros, return_exceptions=True)
 

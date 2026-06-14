@@ -119,7 +119,10 @@ LIMIT 50
 
 
 class WikidataSource:
-    async def fetch_edges(self, word: str, lang_code: str) -> RawEtymologyResult:
+    async def fetch_edges(
+        self, word: str, lang_code: str, sense: str | None = None
+    ) -> RawEtymologyResult:
+        # `sense` is a Wiktextract-only selector (Phase 4); Wikidata ignores it.
         try:
             _validate_lang_code(lang_code)
         except ValueError:
