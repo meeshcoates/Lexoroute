@@ -239,6 +239,65 @@ async def test_stale_index_version_degrades_gracefully(index_path):
     assert any("version" in d.lower() for d in result.diagnostics)
 
 
+# ---------------------------------------------------------------------------
+# Phase 4: /api/senses — sense candidates from the index for the picker.
+# ---------------------------------------------------------------------------
+
+async def test_list_senses_groups_by_etymology(source):
+    senses = await source.list_senses("date", "en")
+    assert sorted({s.etymology_group for s in senses}) == ["1", "2"], \
+        "two etymologies of 'date' must surface as two sense groups"
+    assert {s.gloss for s in senses} == {
+        "the sweet, edible fruit of the date palm",
+        "a specified point or period in time",
+    }
+    # Deterministic order: etymology group 1 before 2.
+    assert [s.etymology_group for s in senses] == ["1", "2"]
+
+
+async def test_list_senses_single_etymology(source):
+    senses = await source.list_senses("blackbird", "en")
+    assert len(senses) == 1
+    assert senses[0].etymology_group == "1"
+    assert senses[0].pos == "noun"
+
+
+async def test_list_senses_missing_word_is_empty(source):
+    assert await source.list_senses("zzznotaword", "en") == []
+
+
+async def test_list_senses_empty_when_index_missing(tmp_path):
+    src = WiktextractSource(index_path=str(tmp_path / "none.sqlite"))
+    assert await src.list_senses("date", "en") == []
+
+
+def test_senses_endpoint_returns_candidates(monkeypatch, index_path):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    import app.routers.etymology as ety
+
+    monkeypatch.setattr(ety, "_wiktextract", WiktextractSource(index_path=index_path))
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.get("/api/senses", params={"word": "date", "lang": "en"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["word"] == "date"
+    assert sorted({s["etymology_group"] for s in body["senses"]}) == ["1", "2"]
+
+
+def test_senses_endpoint_empty_without_index(monkeypatch, tmp_path):
+    """No index → 200 with empty senses (frontend traces silently), never 404/500."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+    import app.routers.etymology as ety
+
+    monkeypatch.setattr(ety, "_wiktextract", WiktextractSource(index_path=str(tmp_path / "none.sqlite")))
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.get("/api/senses", params={"word": "date", "lang": "en"})
+    assert resp.status_code == 200
+    assert resp.json()["senses"] == []
+
+
 def test_normalize_lemma_is_conservative():
     # NFC + trim + strip leading * ; never case/diacritic fold.
     assert normalize_lemma("  *saltą ") == "saltą"

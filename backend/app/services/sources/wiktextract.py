@@ -34,6 +34,7 @@ from app.models.etymology import (
     RawEtymologyEdge,
     RawEtymologyResult,
     RawNode,
+    SenseCandidate,
 )
 from app.services.wiktextract_index import (
     ANCESTRY_TEMPLATES,
@@ -78,6 +79,13 @@ def _etymology_number(entry: IndexEntry) -> int:
     """Numeric etymology_number for deterministic ordering ('10' sorts after '2')."""
     try:
         return int(entry.etymology_number)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _group_sort_key(group: str) -> int:
+    try:
+        return int(group)
     except (TypeError, ValueError):
         return 0
 
@@ -128,6 +136,31 @@ class WiktextractSource:
             )
         # SQLite access is sync; keep the event loop free.
         return await asyncio.to_thread(self._walk, word, lang_code)
+
+    async def list_senses(self, word: str, lang_code: str) -> list[SenseCandidate]:
+        """Sense candidates for the Phase-4 picker, read from the index.
+
+        Reuses the Phase-3 index (no extra fetch cost). Degrades to an empty list
+        when the index is missing or stale — the frontend then traces silently
+        (0–1 sense ⇒ no picker)."""
+        if not self._index.exists() or self._index.version() != INDEX_VERSION:
+            return []
+        return await asyncio.to_thread(self._list_senses, word, lang_code)
+
+    def _list_senses(self, word: str, lang_code: str) -> list[SenseCandidate]:
+        out: list[SenseCandidate] = []
+        for e in self._index.get(lang_code, word):
+            group = e.etymology_number or "1"
+            out.append(SenseCandidate(
+                sense_id=f"{lang_code}:{normalize_lemma(word)}:ety{group}:{e.pos or 'x'}",
+                pos=e.pos,
+                gloss=e.gloss,
+                etymology_group=group,
+                ipa=e.ipa,
+                transliteration=e.transliteration,
+            ))
+        out.sort(key=lambda s: (_group_sort_key(s.etymology_group), s.pos or ""))
+        return out
 
     # -- internals (run in a worker thread) ---------------------------------
 

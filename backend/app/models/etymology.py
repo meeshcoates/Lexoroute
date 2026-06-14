@@ -129,6 +129,27 @@ class FamilyResponse(BaseModel):
     status: str  # "expanding" | "done"
 
 
+class SenseCandidate(BaseModel):
+    """One pickable sense for the Phase-4 interactive disambiguation flow.
+
+    Sourced from the Wiktextract index. `etymology_group` is the etymology-mode
+    collapsing key (the Wiktextract `etymology_number`, "1"/"2"/…): senses that
+    share an etymology become one option in Etymology mode, while Atlas mode can
+    present them per-sense (roadmap Phase 4)."""
+    sense_id: str
+    pos: str | None = None
+    gloss: str | None = None
+    etymology_group: str
+    ipa: str | None = None
+    transliteration: str | None = None
+
+
+class SensesResponse(BaseModel):
+    word: str
+    lang: str
+    senses: list[SenseCandidate] = []
+
+
 class RecentSearch(BaseModel):
     word: str
     lang: str

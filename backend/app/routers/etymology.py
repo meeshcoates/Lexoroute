@@ -7,7 +7,13 @@ from slowapi.util import get_remote_address
 
 from app.config import settings
 from app.limiter import limiter
-from app.models.etymology import EtymologyResponse, FamilyResponse, GraphResponse, RecentSearchesResponse
+from app.models.etymology import (
+    EtymologyResponse,
+    FamilyResponse,
+    GraphResponse,
+    RecentSearchesResponse,
+    SensesResponse,
+)
 from app.services.etymology_service import get_etymology
 from app.services import graph_builder
 from app.services.graph_cache import get_graph_cache
@@ -21,11 +27,15 @@ log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
 
+# Single Wiktextract source instance — shared by the trace endpoints (via
+# _SOURCES) and the /senses picker endpoint, so they read one index handle.
+_wiktextract = WiktextractSource()
+
 _SOURCES: dict[str, EtymologySource] = {
     "combined": CombinedSource(),
     "wikidata": WikidataSource(),
     "wiktionary": WiktionarySource(),
-    "wiktextract": WiktextractSource(),
+    "wiktextract": _wiktextract,
 }
 
 _llm_source = None
@@ -225,3 +235,21 @@ async def etymology_family(
         raise HTTPException(status_code=404, detail="No family found")
 
     return result
+
+
+@router.get("/senses", response_model=SensesResponse)
+@limiter.limit(settings.rate_limit_api)
+async def senses(
+    request: Request,
+    word: str = Query(..., min_length=1, max_length=100),
+    lang: str = Query(default="en", min_length=2, max_length=10),
+) -> SensesResponse:
+    """Phase 4: sense candidates for the interactive disambiguation picker.
+
+    Sourced from the Wiktextract index. Returns an empty list (200, not 404) when
+    the word has no index entry, so the frontend can proceed to trace silently —
+    the picker only appears when ≥2 etymology groups exist.
+    """
+    clean_word = word.strip()
+    candidates = await _wiktextract.list_senses(clean_word, lang)
+    return SensesResponse(word=clean_word, lang=lang, senses=candidates)
