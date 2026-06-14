@@ -6,7 +6,9 @@ import { EtymologyPanel, type SheetMode } from './components/EtymologyPanel'
 import { SourceSelector } from './components/SourceSelector'
 import { ExpansionStatus } from './components/ExpansionStatus'
 import { RecentSearches } from './components/RecentSearches'
-import { useEtymology, useEtymologyV2 } from './hooks/useEtymology'
+import { SensePicker } from './components/SensePicker'
+import { toSenseGroups } from './components/senseGroups'
+import { useEtymology, useEtymologyV2, useSenses } from './hooks/useEtymology'
 import { useEtymologyFamily } from './hooks/useEtymologyFamily'
 import { COGNATE_FAMILY_ENABLED } from './features'
 import type { SourceId } from './api/etymology'
@@ -21,6 +23,8 @@ function EtymologyApp() {
   const [language, setLanguage] = useState<LanguageCode>(DEFAULT_LANGUAGE)
   const [source, setSource] = useState<SourceId>('combined')
   const [sheetMode, setSheetMode] = useState<SheetMode>('collapsed')
+  // Phase 4: which etymology of a homograph to trace (null = source default, #1).
+  const [senseId, setSenseId] = useState<string | null>(null)
   const useGraphMode = source !== 'llm'
   const sourceV2: Exclude<SourceId, 'llm'> = source === 'llm' ? 'combined' : source
   const legacyQuery = useEtymology(searchWord, language, source, !useGraphMode)
@@ -29,7 +33,14 @@ function EtymologyApp() {
     language,
     sourceV2,
     useGraphMode,
+    senseId,
   )
+  const sensesQuery = useSenses(useGraphMode ? searchWord : null, language, useGraphMode)
+  const senseGroups = useMemo(
+    () => toSenseGroups(sensesQuery.data?.senses ?? []),
+    [sensesQuery.data],
+  )
+  const activeSense = senseId ?? senseGroups[0]?.group ?? ''
   const graphData = graphQuery.data
   const graphAsTree = useMemo(() => graphToEtymologyResponse(graphData), [graphData])
   const data = useGraphMode ? graphAsTree : legacyQuery.data
@@ -58,6 +69,7 @@ function EtymologyApp() {
 
   function handleSearch(word: string) {
     setSheetMode('collapsed')
+    setSenseId(null)
     setSearchWord(word)
   }
 
@@ -130,6 +142,9 @@ function EtymologyApp() {
               </p>
               {data.story && (
                 <p className="hidden sm:block text-[#78867D] text-xs mt-0.5 italic">{data.story}</p>
+              )}
+              {useGraphMode && (
+                <SensePicker groups={senseGroups} selected={activeSense} onSelect={setSenseId} />
               )}
             </div>
           )}

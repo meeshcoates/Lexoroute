@@ -1,4 +1,4 @@
-import type { EtymologyResponse, FamilyResponse, GraphResponse, RecentSearchesResponse } from '../types/etymology'
+import type { EtymologyResponse, FamilyResponse, GraphResponse, RecentSearchesResponse, SensesResponse } from '../types/etymology'
 import { DEFAULT_LANGUAGE, type LanguageCode } from '../languages'
 
 export type SourceId = 'combined' | 'wikidata' | 'wiktionary' | 'wiktextract' | 'llm'
@@ -22,13 +22,27 @@ export async function fetchEtymologyV2(
   word: string,
   lang: LanguageCode = DEFAULT_LANGUAGE,
   source: Exclude<SourceId, 'llm'> = 'combined',
+  sense?: string | null,
 ): Promise<GraphResponse> {
   const params = new URLSearchParams({ word, lang, source })
+  if (sense) params.set('sense', sense)
   const res = await fetch(`/api/etymology/v2?${params}`)
 
   if (res.status === 404) throw new Error(`No etymology found for "${word}"`)
   if (!res.ok) throw new Error(`Server error: ${res.status}`)
 
+  return res.json()
+}
+
+// Phase 4: sense candidates for the disambiguation picker. Returns 200 + an
+// empty list when the word has no Wiktextract entry, so callers proceed silently.
+export async function fetchSenses(
+  word: string,
+  lang: LanguageCode = DEFAULT_LANGUAGE,
+): Promise<SensesResponse> {
+  const params = new URLSearchParams({ word, lang })
+  const res = await fetch(`/api/senses?${params}`)
+  if (!res.ok) throw new Error(`Server error: ${res.status}`)
   return res.json()
 }
 

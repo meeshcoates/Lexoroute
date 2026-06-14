@@ -32,6 +32,22 @@ export interface FamilyResponse {
   status: 'expanding' | 'done'
 }
 
+// Phase 4: sense candidates for the disambiguation picker.
+export interface SenseCandidate {
+  sense_id: string
+  pos: string | null
+  gloss: string | null
+  etymology_group: string
+  ipa: string | null
+  transliteration: string | null
+}
+
+export interface SensesResponse {
+  word: string
+  lang: string
+  senses: SenseCandidate[]
+}
+
 export interface RecentSearch {
   word: string
   lang: string
