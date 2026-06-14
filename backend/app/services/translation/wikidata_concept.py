@@ -15,6 +15,26 @@ _WIKIDATA_API = "https://www.wikidata.org/w/api.php"
 # word|source_lang -> (timestamp, {lang_code: label})
 _cache: dict[str, tuple[float, dict[str, str]]] = {}
 
+_DECOY_EXACT_DESCRIPTIONS = {
+    "family name",
+    "given name",
+    "surname",
+    "musical group",
+}
+
+_DECOY_DESCRIPTION_PHRASES = (
+    "commune in ",
+    "city in ",
+    "city located ",
+    "town in ",
+    "village in ",
+    "film",
+    "television series",
+    "video game",
+    "album",
+    "song",
+)
+
 
 def _pick_concept(hits: list[dict], word: str, source_lang: str) -> str | None:
     """Choose the concept item from search hits — or None if none is trustworthy.
@@ -29,10 +49,19 @@ def _pick_concept(hits: list[dict], word: str, source_lang: str) -> str | None:
       block: `match.language` is some other language, not the one we searched.
 
     So we only trust a hit that matched **in the search language** with the exact
-    query text (label first, then alias to keep synonyms like soccer→football),
-    plus a plain exact-label fallback. If nothing qualifies we return None and the
-    caller skips expansion — far better than a confidently wrong concept."""
+    query text, while preserving Wikidata's search ranking after rejecting obvious
+    proper-name / media decoys. This lets a high-ranked exact alias like
+    salt→table salt beat a lower-ranked chemistry class labelled "salt". If
+    nothing qualifies we return None and the caller skips expansion — far better
+    than a confidently wrong concept."""
     wl = word.casefold()
+
+    def is_decoy(h: dict) -> bool:
+        description = (h.get("description") or "").casefold()
+        return (
+            description in _DECOY_EXACT_DESCRIPTIONS
+            or any(phrase in description for phrase in _DECOY_DESCRIPTION_PHRASES)
+        )
 
     def src_match(h: dict, match_type: str, *, fold: bool) -> bool:
         m = h.get("match", {})
@@ -45,22 +74,19 @@ def _pick_concept(hits: list[dict], word: str, source_lang: str) -> str | None:
         label = h.get("label") or ""
         return label.casefold() == wl if fold else label == word
 
-    # Tier 1 — case-sensitive exact match in the search language. The router
-    # lowercases the query, and Wikidata labels common-noun concepts in lowercase
-    # but proper nouns in Title Case, so this prefers 'peach' (fruit) over the
-    # 'Peach' surname/colour/character hits that rank above it.
+    # Tier 1 — case-sensitive exact match in search-rank order.
     for h in hits:
-        if src_match(h, "label", fold=False) or label_eq(h, fold=False):
+        if is_decoy(h):
+            continue
+        if src_match(h, "label", fold=False) or src_match(h, "alias", fold=False) or label_eq(h, fold=False):
             return h["id"]
-    # Tier 2 — case-insensitive exact label match in the search language.
+    # Tier 2 — case-insensitive exact match in search-rank order.
     for h in hits:
-        if src_match(h, "label", fold=True) or label_eq(h, fold=True):
+        if is_decoy(h):
+            continue
+        if src_match(h, "label", fold=True) or src_match(h, "alias", fold=True) or label_eq(h, fold=True):
             return h["id"]
-    # Tier 3 — exact alias match in the search language, keeping synonyms (soccer→football).
-    for h in hits:
-        if src_match(h, "alias", fold=True):
-            return h["id"]
-    # Tier 4 — nothing matched in the search language; refuse rather than return a
+    # Tier 3 — nothing matched in the search language; refuse rather than return a
     # fuzzy cross-language decoy (e.g. 'یار' prefix-matching a Kurdish football alias).
     return None
 

@@ -7,8 +7,9 @@ from slowapi.util import get_remote_address
 
 from app.config import settings
 from app.limiter import limiter
-from app.models.etymology import EtymologyResponse, FamilyResponse, RecentSearchesResponse
+from app.models.etymology import EtymologyResponse, FamilyResponse, GraphResponse, RecentSearchesResponse
 from app.services.etymology_service import get_etymology
+from app.services import graph_builder, tree_builder
 from app.services.graph_cache import get_graph_cache
 from app.services.sources.combined import CombinedSource
 from app.services.sources.base import EtymologySource
@@ -64,7 +65,7 @@ async def etymology(
     if source == "llm" and len(word.strip()) > 50:
         raise HTTPException(status_code=422, detail="Word must be 50 characters or fewer for AI lookup")
 
-    clean_word = word.lower().strip()
+    clean_word = word.strip()
     cache = get_graph_cache(request)
     result: EtymologyResponse | None = None
 
@@ -108,7 +109,8 @@ async def etymology(
 
     # Trigger background expansion — runs on cache hit AND miss, so a word
     # expanded under older logic re-expands once should_expand detects it.
-    if cache and source != "llm":
+    # Gated by enable_expansion (set False during Phases 1–3 while cache model migrates).
+    if settings.enable_expansion and cache and source != "llm":
         translator = _get_translator(request)
         if translator:
             try:
@@ -124,13 +126,84 @@ async def etymology(
             except Exception:
                 log.warning("failed to trigger expansion", exc_info=True)
 
-        # Record the user-initiated search for the "recently explored" feed.
+    # Record the user-initiated search for the "recently explored" feed.
+    # Kept outside the enable_expansion gate so /recent still works when expansion
+    # is disabled during Phases 1–3.
+    if cache and source != "llm":
         try:
             await cache.record_search(clean_word, lang, source)
         except Exception:
             log.warning("failed to record recent search", exc_info=True)
 
     return result
+
+
+@router.get("/etymology/v2", response_model=GraphResponse)
+@limiter.limit(
+    _rate_limit_for_source,
+    key_func=_rate_limit_key,
+    error_message="Rate limit exceeded. Please try again shortly.",
+)
+async def etymology_v2(
+    request: Request,
+    word: str = Query(..., min_length=1, max_length=100),
+    lang: str = Query(default="en", min_length=2, max_length=10),
+    source: str = Query(default="combined", pattern="^(combined|wikidata|wiktionary)$"),
+) -> GraphResponse:
+    clean_word = word.strip()
+    src = _SOURCES[source]
+    try:
+        raw = await src.fetch_edges(clean_word, lang)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Source error: {exc}") from exc
+
+    if not raw.edges:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No etymology found for '{word}' in language '{lang}'",
+        )
+
+    cache = get_graph_cache(request)
+    if cache:
+        root = graph_builder.project_tree(raw)
+        if root:
+            try:
+                if await cache.get(clean_word, lang, source) is None:
+                    await cache.store(
+                        clean_word,
+                        lang,
+                        source,
+                        EtymologyResponse(
+                            word=clean_word,
+                            root=root,
+                            node_count=tree_builder.count_nodes(root),
+                        ),
+                    )
+            except Exception:
+                log.warning("failed to store v2 tree projection", exc_info=True)
+
+        try:
+            await cache.record_search(clean_word, lang, source)
+        except Exception:
+            log.warning("failed to record recent search for v2", exc_info=True)
+
+        if settings.enable_expansion:
+            translator = _get_translator(request)
+            if translator:
+                try:
+                    should = await cache.should_expand(clean_word, lang, source)
+                    if should:
+                        from app.services.expansion import expand_word
+                        task = asyncio.create_task(
+                            expand_word(clean_word, lang, source, cache, translator, settings.expand_langs)
+                        )
+                        _background_tasks.add(task)
+                        task.add_done_callback(_background_tasks.discard)
+                        log.info("v2 expansion triggered: %s [%s/%s]", clean_word, lang, source)
+                except Exception:
+                    log.warning("failed to trigger v2 expansion", exc_info=True)
+
+    return graph_builder.build_graph(raw, word=clean_word)
 
 
 @router.get("/recent", response_model=RecentSearchesResponse)
@@ -163,7 +236,7 @@ async def etymology_family(
         raise HTTPException(status_code=503, detail="Graph cache not configured")
 
     try:
-        result = await cache.get_family(word.lower().strip(), lang, source)
+        result = await cache.get_family(word.strip(), lang, source)
     except Exception:
         log.warning("family cache read failed", exc_info=True)
         raise HTTPException(status_code=500, detail="Cache read error")

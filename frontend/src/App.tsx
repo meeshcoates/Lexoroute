@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { SearchBar } from './components/SearchBar'
 import { EtymologyMap } from './components/EtymologyMap'
@@ -6,11 +6,11 @@ import { EtymologyPanel, type SheetMode } from './components/EtymologyPanel'
 import { SourceSelector } from './components/SourceSelector'
 import { ExpansionStatus } from './components/ExpansionStatus'
 import { RecentSearches } from './components/RecentSearches'
-import { useEtymology } from './hooks/useEtymology'
+import { useEtymology, useEtymologyV2 } from './hooks/useEtymology'
 import { useEtymologyFamily } from './hooks/useEtymologyFamily'
 import type { SourceId } from './api/etymology'
 import { DEFAULT_LANGUAGE, type LanguageCode } from './languages'
-import type { EtymologyNode } from './types/etymology'
+import type { EtymologyNode, EtymologyResponse, GraphNode, GraphResponse } from './types/etymology'
 
 const queryClient = new QueryClient()
 
@@ -20,13 +20,34 @@ function EtymologyApp() {
   const [language, setLanguage] = useState<LanguageCode>(DEFAULT_LANGUAGE)
   const [source, setSource] = useState<SourceId>('combined')
   const [sheetMode, setSheetMode] = useState<SheetMode>('collapsed')
-  const { data, isLoading, error } = useEtymology(searchWord, language, source)
+  const useGraphMode = source !== 'llm'
+  const sourceV2: Exclude<SourceId, 'llm'> = source === 'llm' ? 'combined' : source
+  const legacyQuery = useEtymology(searchWord, language, source, !useGraphMode)
+  const graphQuery = useEtymologyV2(
+    useGraphMode ? searchWord : null,
+    language,
+    sourceV2,
+    useGraphMode,
+  )
+  const graphData = graphQuery.data
+  const graphAsTree = useMemo(() => graphToEtymologyResponse(graphData), [graphData])
+  const data = useGraphMode ? graphAsTree : legacyQuery.data
+  const isLoading = useGraphMode ? graphQuery.isLoading : legacyQuery.isLoading
+  const error = useGraphMode ? graphQuery.error : legacyQuery.error
   const { data: familyData, isFetching: familyFetching } = useEtymologyFamily(
-    searchWord, language, source, !!data,
+    searchWord, language, source, source !== 'llm' && !!data,
   )
   const familyEntries = familyData?.entries ?? []
   const familyExpanding = familyData?.status === 'expanding'
   const isSearchingLangs = source !== 'llm' && !!data && (familyFetching || familyExpanding)
+  const resultLanguageCount = useGraphMode && graphData
+    ? countGraphLanguages(graphData)
+    : data
+      ? countLanguages(data.root)
+      : 0
+  const resultRootLanguage = useGraphMode && graphData
+    ? graphRootLanguage(graphData)
+    : data?.root.language
 
   // Surface a completed search in the live feed right away, rather than waiting
   // for the next poll.
@@ -101,10 +122,10 @@ function EtymologyApp() {
                 <span className="text-[#F1ECE2] font-medium">{data.word}</span>
                 {' — '}
                 {data.node_count} form{data.node_count !== 1 ? 's' : ''} across{' '}
-                {countLanguages(data.root)} language{countLanguages(data.root) !== 1 ? 's' : ''}
+                {resultLanguageCount} language{resultLanguageCount !== 1 ? 's' : ''}
                 <span className="hidden sm:inline"> · rooted in </span>
                 <span className="sm:hidden"> · root </span>
-                <span className="text-[#D0A06B]">{data.root.language}</span>
+                <span className="text-[#D0A06B]">{resultRootLanguage}</span>
               </p>
               {data.story && (
                 <p className="hidden sm:block text-[#78867D] text-xs mt-0.5 italic">{data.story}</p>
@@ -117,7 +138,7 @@ function EtymologyApp() {
       {/* Language expansion progress */}
       <ExpansionStatus
         source={source}
-        hasData={!!data}
+        hasData={source !== 'llm' && !!data}
         isSearching={isSearchingLangs}
         familyEntries={familyEntries}
       />
@@ -131,6 +152,7 @@ function EtymologyApp() {
             familyEntries={familyEntries}
             familyExpanding={familyExpanding}
             panelMode={data ? sheetMode : null}
+            graphData={useGraphMode ? graphData : undefined}
           />
           <EmptyState loading={isLoading} searched={!!searchWord} />
         </div>
@@ -145,6 +167,65 @@ function EtymologyApp() {
       </div>
     </div>
   )
+}
+
+function graphNodeToEtymologyNode(node: GraphNode): EtymologyNode {
+  return {
+    id: node.id,
+    lemma: node.lemma,
+    language: node.language,
+    language_qid: node.language_qid ?? node.lang_code ?? node.language,
+    coordinates: node.coordinates,
+    era: node.era,
+    source: node.source,
+    children: [],
+  }
+}
+
+function graphToEtymologyResponse(graph: GraphResponse | undefined): EtymologyResponse | undefined {
+  if (!graph || graph.nodes.length === 0) return undefined
+
+  const nodeById = new Map(graph.nodes.map(node => [node.id, node]))
+  const childrenByParent = new Map<string, string[]>()
+  for (const edge of graph.edges) {
+    const children = childrenByParent.get(edge.target_id) ?? []
+    children.push(edge.source_id)
+    childrenByParent.set(edge.target_id, children)
+  }
+
+  function sortNodeIds(ids: string[]) {
+    return [...ids].sort((a, b) => {
+      const na = nodeById.get(a)
+      const nb = nodeById.get(b)
+      const eraA = na?.era ?? Number.POSITIVE_INFINITY
+      const eraB = nb?.era ?? Number.POSITIVE_INFINITY
+      if (eraA !== eraB) return eraA - eraB
+      return (na?.lemma ?? '').localeCompare(nb?.lemma ?? '')
+    })
+  }
+
+  function attach(nodeId: string, path: Set<string>): EtymologyNode | null {
+    const graphNode = nodeById.get(nodeId)
+    if (!graphNode) return null
+    const node = graphNodeToEtymologyNode(graphNode)
+    const nextPath = new Set(path)
+    nextPath.add(nodeId)
+    node.children = sortNodeIds(childrenByParent.get(nodeId) ?? [])
+      .filter(childId => !nextPath.has(childId))
+      .map(childId => attach(childId, nextPath))
+      .filter((child): child is EtymologyNode => child !== null)
+    return node
+  }
+
+  const rootId = graph.root_ids[0] ?? graph.nodes[0].id
+  const root = attach(rootId, new Set())
+  if (!root) return undefined
+
+  return {
+    word: graph.word,
+    root,
+    node_count: graph.node_count,
+  }
 }
 
 function EmptyState({ loading, searched }: { loading: boolean; searched: boolean }) {
@@ -165,6 +246,24 @@ function EmptyState({ loading, searched }: { loading: boolean; searched: boolean
       <p className="text-lg">Search for a word to trace its etymology</p>
     </div>
   )
+}
+
+function countGraphLanguages(graph: GraphResponse): number {
+  const langs = new Set(
+    graph.nodes.map(node => node.language_qid ?? node.lang_code ?? node.language),
+  )
+  return langs.size
+}
+
+function graphRootLanguage(graph: GraphResponse): string {
+  const nodeById = new Map(graph.nodes.map(node => [node.id, node]))
+  const roots = graph.root_ids
+    .map(id => nodeById.get(id)?.language)
+    .filter((language): language is string => !!language)
+
+  if (roots.length === 0) return graph.nodes[0]?.language ?? ''
+  if (roots.length === 1) return roots[0]
+  return `${roots[0]} + ${roots.length - 1} more`
 }
 
 function countLanguages(node: EtymologyNode): number {

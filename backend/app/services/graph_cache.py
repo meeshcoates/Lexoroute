@@ -14,7 +14,8 @@ log = logging.getLogger(__name__)
 # re-expansion of every existing ConceptGroup.
 #   v2 = atlas mode (all languages, no shared-ancestry filter, Wikidata labels)
 #   v3 = concept disambiguation fix (avoid proper-noun decoys e.g. 'meat'→Meath)
-EXPAND_VERSION = 3
+#   v4 = search-ranked exact aliases + Wiktionary translation subpages/variants
+EXPAND_VERSION = 4
 
 
 def _key(lemma: str, language_qid: str) -> str:

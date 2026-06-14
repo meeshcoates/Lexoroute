@@ -39,3 +39,32 @@ export interface RecentSearch {
 export interface RecentSearchesResponse {
   searches: RecentSearch[]
 }
+
+// Graph types (Phase 1a / v2 endpoint)
+
+export interface GraphNode {
+  id: string
+  lemma: string
+  language: string
+  language_qid: string | null
+  lang_code: string | null
+  coordinates: [number, number] | null
+  era: number | null
+  source: string
+}
+
+export interface GraphEdge {
+  source_id: string
+  target_id: string
+  relation: string
+  citation: string | null
+}
+
+export interface GraphResponse {
+  word: string
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  root_ids: string[]
+  node_count: number
+  diagnostics: string[]
+}

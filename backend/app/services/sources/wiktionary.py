@@ -5,95 +5,18 @@ import time
 import httpx
 
 from app.config import settings
-from app.models.etymology import RawEtymologyEdge
+from app.data.language_registry import LANGUAGE_REGISTRY
+from app.models.etymology import RawEtymologyEdge, RawEtymologyResult
 
 logger = logging.getLogger(__name__)
 
 WIKTIONARY_API = "https://en.wiktionary.org/w/api.php"
 
-# Wiktionary language codes → Wikidata QIDs (must match language_coords.py)
+# Derived from LANGUAGE_REGISTRY — single source of truth for QID assignments.
 _LANG_QID: dict[str, str] = {
-    # Modern languages
-    "en":       "Q1860",
-    "fr":       "Q150",
-    "de":       "Q188",
-    "es":       "Q1321",
-    "it":       "Q652",
-    "pt":       "Q5146",
-    "nl":       "Q7411",    # Dutch (Q1412 is actually Finnish — see below)
-    "ru":       "Q7918",
-    "ar":       "Q13955",
-    "fa":       "Q9129",
-    "tr":       "Q256",
-    "hi":       "Q11059",
-    "he":       "Q9288",
-    "sa":       "Q58680",
-    "bn":       "Q9610",
-    "sv":       "Q9027",    # Swedish
-    "pl":       "Q809",     # Polish
-    "uk":       "Q8798",    # Ukrainian
-    "ca":       "Q7026",    # Catalan
-    "gl":       "Q9307",    # Galician
-    "ro":       "Q7913",    # Romanian
-    "da":       "Q9035",    # Danish
-    "nb":       "Q9043",    # Norwegian (Bokmål; Wikidata labels concepts under 'nb')
-    "cs":       "Q9056",    # Czech
-    "fi":       "Q1412",    # Finnish
-    "hu":       "Q9067",    # Hungarian
-    "el":       "Q36510",   # Modern Greek
-    "sw":       "Q7838",    # Swahili
-    "ha":       "Q56475",   # Hausa
-    "am":       "Q28244",   # Amharic
-    "yo":       "Q34311",   # Yoruba
-    "zu":       "Q10179",   # Zulu
-    "zh":       "Q7850",    # Chinese
-    "ko":       "Q9176",    # Korean
-    "ja":       "Q5287",    # Japanese
-    # Historical — English branch
-    "enm":      "Q1568",    # Middle English
-    "ang":      "Q42365",   # Old English
-    # Historical — French / Gallo-Romance
-    "fro":      "Q35222",   # Old French
-    "frm":      "Q35226",   # Middle French
-    "pro":      "Q35032",   # Old Occitan / Old Provençal
-    # Historical — Germanic
-    "gem-pro":  "Q35219",   # Proto-Germanic
-    "gmw-pro":  "Q56388",   # Proto-West Germanic
-    "gmh":      "Q188044",  # Middle High German
-    "goh":      "Q35218",   # Old High German
-    "osx":      "Q36652",   # Old Saxon
-    "dum":      "Q20522",   # Middle Dutch
-    "non":      "Q33918",   # Old Norse
-    "got":      "Q35722",   # Gothic
-    # Historical — Latin / Italic
-    "la":       "Q397",
-    "la-lat":   "Q397",     # Late Latin
-    "la-vul":   "Q20107594",# Vulgar Latin
-    "la-med":   "Q397",     # Medieval Latin
-    "ML.":      "Q397",     # Medieval Latin abbreviation used in wikitext
-    "la-cla":   "Q397",     # Classical Latin
-    "itc-pro":  "Q35238",   # Proto-Italic
-    # Historical — Greek
-    "grc":      "Q35497",   # Ancient Greek
-    "el":       "Q36510",   # Modern Greek
-    # Historical — Iranian
-    "peo":      "Q9168",    # Old Persian
-    "pal":      "Q56452",   # Middle Persian
-    "xbc":      "Q9129",    # Bactrian → Persian coords
-    # Historical — Slavic
-    "sla-pro":  "Q34228",   # Proto-Slavic
-    "orv":      "Q7918",    # Old East Slavic → Russian coords
-    "cu":       "Q35499",   # Old Church Slavonic
-    # Historical — Indo-Iranian / Indo-European
-    "ine-pro":  "Q37575",   # Proto-Indo-European
-    "ira-pro":  "Q37575",   # Proto-Iranian → PIE coords
-    "iir-pro":  "Q37575",   # Proto-Indo-Iranian → PIE coords
-    # Historical — Semitic
-    "ar-cls":   "Q13955",   # Classical Arabic → Arabic coords
-    "syc":      "Q9168",    # Classical Syriac → Persian/Near East coords
-    # Historical — other
-    "ota":      "Q256",     # Ottoman Turkish → Turkish coords
-    "xcl":      "Q9288",    # Classical Armenian → Hebrew/Near East coords
+    code: entry.qid
+    for code, entry in LANGUAGE_REGISTRY.items()
+    if entry.qid
 }
 
 # BCP-47 lang code → Wiktionary page section header name
@@ -114,12 +37,21 @@ _LANG_SECTION: dict[str, str] = {
 
 # Matches {{inh|…}}, {{der|…}}, {{bor|…}} and their + variants ({{inh+|…}} etc.)
 # The + form is used in modern Wiktionary entries; semantically identical for our purposes.
-# Group 1 = source lang code, Group 2 = source lemma (raw, may contain wiki markup).
+# Group 1 = relation template, Group 2 = source lang code,
+# Group 3 = source lemma (raw, may contain wiki markup).
 _ETY_RE = re.compile(
-    r"\{\{(?:inh|der|bor)\+?\|[^|{}]+\|([^|{}\s]+)\|([^|{}\n]+?)(?:\|[^{}]*)?\}\}"
+    r"\{\{(inh|der|bor)\+?\|[^|{}]+\|([^|{}\s]+)\|([^|{}\n]+?)(?:\|[^{}]*)?\}\}"
 )
 
+_HEADER_RE = re.compile(r"(?m)^={2,6}\s*[^=\n].*?\s*={2,6}\s*$")
+_ETY_HEADER_RE = re.compile(r"(?m)^(={2,6})\s*(Etymology(?:\s+\d+)?)\s*\1\s*$")
 _WIKILINK_RE = re.compile(r"\[\[(?:[^|\]]+\|)?([^\]]+)\]\]")
+
+_RELATION_MAP = {
+    "inh": "inherited",
+    "der": "derived",
+    "bor": "borrowed",
+}
 
 _cache: dict[str, tuple[float, str | None]] = {}
 
@@ -131,6 +63,24 @@ def _clean_lemma(raw: str) -> str:
     lemma = lemma.split("|", 1)[-1]
     lemma = lemma.strip(" ,.;:")
     return lemma or raw.lstrip("*").strip()
+
+
+def _source_entry_id(page_word: str, lang_code: str, heading: str) -> str:
+    heading_key = re.sub(r"\s+", "_", heading.strip())
+    return f"wiktionary:{lang_code}:{page_word}#{heading_key}"
+
+
+def _node_id(source_entry_id: str, node_lang: str, node_lemma: str) -> str:
+    return f"{source_entry_id}:{node_lang}:{node_lemma}"
+
+
+def _iter_etymology_sections(section: str) -> list[tuple[str, str]]:
+    etymologies: list[tuple[str, str]] = []
+    for match in _ETY_HEADER_RE.finditer(section):
+        next_header = _HEADER_RE.search(section, match.end())
+        end = next_header.start() if next_header else len(section)
+        etymologies.append((match.group(2), section[match.end():end]))
+    return etymologies
 
 
 async def _fetch_wikitext(word: str) -> str | None:
@@ -180,52 +130,58 @@ def _parse_chain(word: str, lang_code: str, wikitext: str) -> list[RawEtymologyE
     else:
         section = lang_match.group(1)
 
-    # Find the first Etymology (sub)section
-    ety_match = re.search(
-        r"={2,4}\s*Etymology(?:\s*\d+)?\s*={2,4}\n(.*?)(?=\n={2,4}|\Z)",
-        section, re.DOTALL,
-    )
-    if not ety_match:
+    etymologies = _iter_etymology_sections(section)
+    if not etymologies:
         return []
-
-    ety_text = ety_match.group(1)
-    matches = _ETY_RE.findall(ety_text)  # [(src_lang, raw_lemma), ...]
-    if not matches:
-        return []
-
-    # Build linear chain: searched word → ancestor 0 → ancestor 1 → … → root
-    chain: list[tuple[str, str]] = [(lang_code, word)] + [
-        (lang, _clean_lemma(raw)) for lang, raw in matches
-    ]
 
     edges: list[RawEtymologyEdge] = []
-    for i, (node_lang, node_lemma) in enumerate(chain):
-        lang_qid = _LANG_QID.get(node_lang)
-        if not lang_qid:
+    for heading, ety_text in etymologies:
+        matches = _ETY_RE.findall(ety_text)  # [(relation, src_lang, raw_lemma), ...]
+        if not matches:
             continue
-        parent_id: str | None = None
-        # Walk forward to find the next node that has a known QID
-        for j in range(i + 1, len(chain)):
-            p_lang, p_lemma = chain[j]
-            if _LANG_QID.get(p_lang):
-                parent_id = f"wiktionary:{p_lang}:{p_lemma}"
-                break
-        edges.append(RawEtymologyEdge(
-            node_id=f"wiktionary:{node_lang}:{node_lemma}",
-            lemma=node_lemma,
-            lang_qid=lang_qid,
-            parent_id=parent_id,
-            source="wiktionary",
-        ))
+
+        source_entry_id = _source_entry_id(word, lang_code, heading)
+
+        # Build linear chain: searched word -> ancestor 0 -> ancestor 1 -> root
+        chain: list[tuple[str, str]] = [(lang_code, word)] + [
+            (lang, _clean_lemma(raw)) for _, lang, raw in matches
+        ]
+
+        for i, (node_lang, node_lemma) in enumerate(chain):
+            lang_qid = _LANG_QID.get(node_lang)
+            if not lang_qid:
+                continue
+            parent_id: str | None = None
+            # Walk forward to find the next node that has a known QID.
+            for j in range(i + 1, len(chain)):
+                p_lang, p_lemma = chain[j]
+                if _LANG_QID.get(p_lang):
+                    parent_id = _node_id(source_entry_id, p_lang, p_lemma)
+                    break
+            relation = (
+                _RELATION_MAP.get(matches[i][0], "inherited")
+                if parent_id is not None and i < len(matches)
+                else "inherited"
+            )
+            edges.append(RawEtymologyEdge(
+                node_id=_node_id(source_entry_id, node_lang, node_lemma),
+                lemma=node_lemma,
+                lang_qid=lang_qid,
+                lang_code=node_lang,
+                relation=relation,
+                source_entry_id=source_entry_id,
+                parent_id=parent_id,
+                source="wiktionary",
+            ))
 
     return edges
 
 
 class WiktionarySource:
-    async def fetch_edges(self, word: str, lang_code: str) -> list[RawEtymologyEdge]:
+    async def fetch_edges(self, word: str, lang_code: str) -> RawEtymologyResult:
         wikitext = await _fetch_wikitext(word)
         if not wikitext:
-            return []
+            return RawEtymologyResult(edges=[])
         edges = _parse_chain(word, lang_code, wikitext)
         logger.info("Wiktionary: %d nodes for '%s'", len(edges), word)
-        return edges
+        return RawEtymologyResult(edges=edges)

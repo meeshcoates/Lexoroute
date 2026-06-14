@@ -11,3 +11,14 @@ dependencies = [
     "pydantic-settings>=2.14.0",
     "slowapi>=0.1.9",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "pytest-httpx>=0.34",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

@@ -8,11 +8,11 @@ async def get_etymology(
     lang_code: str,
     source: EtymologySource,
 ) -> EtymologyResponse | None:
-    edges = await source.fetch_edges(word, lang_code)
-    if not edges:
+    result = await source.fetch_edges(word, lang_code)
+    if not result.edges:
         return None
 
-    root = tree_builder.build_tree(edges)
+    root = tree_builder.build_tree(result.edges)
     if root is None:
         return None
 

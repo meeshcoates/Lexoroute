@@ -1,7 +1,34 @@
 import logging
+import re
 
-from app.models.etymology import RawEtymologyEdge
+from app.data.language_registry import QID_TO_LANG
+from app.models.etymology import RawEtymologyEdge, RawEtymologyResult
 from app.services import sparql as sparql_client
+
+# BCP-47-ish: 2-8 alpha primary tag, optional alphanumeric subtags (gem-pro, ine-pro, ar-cls…)
+_BCP47_RE = re.compile(r"^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*$")
+
+
+def _validate_lang_code(lang_code: str) -> str:
+    """Reject lang codes that would inject into a SPARQL language tag (@<code>)."""
+    if not _BCP47_RE.match(lang_code):
+        raise ValueError(f"Invalid BCP-47 language code: {lang_code!r}")
+    return lang_code
+
+
+def _sparql_literal(s: str) -> str:
+    """Escape s for safe use inside a SPARQL double-quoted string literal.
+
+    Python's str.format() does NOT re-scan substituted values, so curly braces
+    in the value are inserted verbatim — no brace-doubling is needed or correct.
+    Only the four characters that are special inside a SPARQL string need escaping.
+    """
+    return (
+        s.replace("\\", "\\\\")
+         .replace('"', '\\"')
+         .replace("\n", "\\n")
+         .replace("\r", "\\r")
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -92,23 +119,33 @@ LIMIT 50
 
 
 class WikidataSource:
-    async def fetch_edges(self, word: str, lang_code: str) -> list[RawEtymologyEdge]:
+    async def fetch_edges(self, word: str, lang_code: str) -> RawEtymologyResult:
+        try:
+            _validate_lang_code(lang_code)
+        except ValueError:
+            logger.warning("fetch_edges: invalid lang_code %r — skipping", lang_code)
+            return RawEtymologyResult(edges=[])
+
         lang_qid = _LANG_QIDS.get(lang_code)
         if not lang_qid:
             logger.info("Unsupported Wikidata lexeme language: %s", lang_code)
-            return []
+            return RawEtymologyResult(edges=[])
 
         # Step 1: find the starting lexeme ID
         lex_rows = await sparql_client.query(
-            _FIND_LEXEME_QUERY.format(word=word, lang_code=lang_code, lang_qid=lang_qid),
+            _FIND_LEXEME_QUERY.format(
+                word=_sparql_literal(word),
+                lang_code=lang_code,
+                lang_qid=lang_qid,
+            ),
             cache_key=f"wikidata:lex:{word}:{lang_code}",
         )
         if not lex_rows:
             logger.info("No lexeme found for '%s'@%s", word, lang_code)
-            return []
+            return RawEtymologyResult(edges=[])
         start_id = sparql_client._qid(sparql_client._val(lex_rows[0], "lex"))
         if not start_id:
-            return []
+            return RawEtymologyResult(edges=[])
         logger.info("Found lexeme %s for '%s'@%s", start_id, word, lang_code)
 
         # Step 2: walk UP the ancestor chain (max 10 hops)
@@ -138,6 +175,8 @@ class WikidataSource:
                 node_id=current_id,
                 lemma=lemma,
                 lang_qid=lang_qid_val,
+                lang_code=QID_TO_LANG.get(lang_qid_val),
+                source_entry_id=current_id,
                 parent_id=parent_id,
                 source="wikidata",
             ))
@@ -159,9 +198,11 @@ class WikidataSource:
                         node_id=node_id,
                         lemma=lemma,
                         lang_qid=lang_qid_val,
+                        lang_code=QID_TO_LANG.get(lang_qid_val),
+                        source_entry_id=node_id,
                         parent_id=root_id,
                         source="wikidata",
                     ))
                     visited.add(node_id)
 
-        return edges
+        return RawEtymologyResult(edges=edges)

@@ -1,4 +1,4 @@
-import type { EtymologyResponse, FamilyResponse, RecentSearchesResponse } from '../types/etymology'
+import type { EtymologyResponse, FamilyResponse, GraphResponse, RecentSearchesResponse } from '../types/etymology'
 import { DEFAULT_LANGUAGE, type LanguageCode } from '../languages'
 
 export type SourceId = 'combined' | 'wikidata' | 'wiktionary' | 'llm'
@@ -13,6 +13,20 @@ export async function fetchEtymology(
 
   if (res.status === 404) throw new Error(`No etymology found for "${word}"`)
   if (res.status === 408) throw new Error('Query timed out. Try again.')
+  if (!res.ok) throw new Error(`Server error: ${res.status}`)
+
+  return res.json()
+}
+
+export async function fetchEtymologyV2(
+  word: string,
+  lang: LanguageCode = DEFAULT_LANGUAGE,
+  source: Exclude<SourceId, 'llm'> = 'combined',
+): Promise<GraphResponse> {
+  const params = new URLSearchParams({ word, lang, source })
+  const res = await fetch(`/api/etymology/v2?${params}`)
+
+  if (res.status === 404) throw new Error(`No etymology found for "${word}"`)
   if (!res.ok) throw new Error(`Server error: ${res.status}`)
 
   return res.json()

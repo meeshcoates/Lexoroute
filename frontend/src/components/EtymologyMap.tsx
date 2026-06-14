@@ -5,7 +5,7 @@ import { ScatterplotLayer, PathLayer, TextLayer, IconLayer } from '@deck.gl/laye
 import type { PickingInfo, MapViewState } from '@deck.gl/core'
 import { Map } from 'react-map-gl/maplibre'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import type { EtymologyNode } from '../types/etymology'
+import type { EtymologyNode, GraphNode, GraphResponse } from '../types/etymology'
 import type { FamilyEntry } from '../types/etymology'
 import { WordTooltip } from './WordTooltip'
 import { LanguageLegend } from './LanguageLegend'
@@ -112,6 +112,56 @@ function nodeKey(node: EtymologyNode): string {
   return `${node.language_qid}::${node.lemma.toLowerCase()}`
 }
 
+function graphNodeToEtymologyNode(gn: GraphNode): EtymologyNode {
+  return {
+    id: gn.id,
+    lemma: gn.lemma,
+    language: gn.language,
+    language_qid: gn.language_qid ?? '',
+    coordinates: gn.coordinates,
+    era: gn.era,
+    source: gn.source,
+    children: [],
+  }
+}
+
+function flattenGraph(
+  graphNodes: GraphNode[],
+  graphEdges: { source_id: string; target_id: string }[],
+  lang: string,
+  isPrimary: boolean,
+): { nodes: FlatNode[]; edges: FlatEdge[] } {
+  const nodeById: Record<string, GraphNode> = Object.fromEntries(graphNodes.map(n => [n.id, n]))
+  const flatNodes: FlatNode[] = []
+  const flatEdges: FlatEdge[] = []
+
+  for (const gn of graphNodes) {
+    if (!gn.coordinates) continue
+    const [lat, lng] = gn.coordinates
+    flatNodes.push({ node: graphNodeToEtymologyNode(gn), position: [lng, lat], lang, isPrimary })
+  }
+
+  for (const ge of graphEdges) {
+    const child = nodeById[ge.source_id]
+    const parent = nodeById[ge.target_id]
+    if (!child?.coordinates || !parent?.coordinates) continue
+    const [childLat, childLng] = child.coordinates
+    const [parentLat, parentLng] = parent.coordinates
+    const childPos: [number, number] = [childLng, childLat]
+    const parentPos: [number, number] = [parentLng, parentLat]
+    flatEdges.push({
+      source: parentPos,
+      target: childPos,
+      path: greatCirclePath(parentPos, childPos),
+      targetEra: child.era,
+      lang,
+      isPrimary,
+    })
+  }
+
+  return { nodes: flatNodes, edges: flatEdges }
+}
+
 function edgeKey(src: [number, number], tgt: [number, number]): string {
   return `${src[0].toFixed(3)},${src[1].toFixed(3)}->${tgt[0].toFixed(3)},${tgt[1].toFixed(3)}`
 }
@@ -150,9 +200,43 @@ function buildAllFlat(
   primaryRoot: EtymologyNode | null,
   familyEntries: FamilyEntry[],
   primaryLanguage: string,
+  graphData?: GraphResponse,
 ) {
   const nodes: FlatNode[] = []
   const edges: FlatEdge[] = []
+
+  // Graph (v2) rendering path: flat edge list, supports multi-parent/multi-root
+  if (graphData && graphData.nodes.length > 0) {
+    const primary = flattenGraph(graphData.nodes, graphData.edges, primaryLanguage, true)
+    nodes.push(...primary.nodes)
+    edges.push(...primary.edges)
+
+    const primaryNodeKeys = new Set(nodes.map(n => nodeKey(n.node)))
+    const primaryEdgeKeys = new Set(edges.map(e => edgeKey(e.source, e.target)))
+
+    for (const entry of familyEntries) {
+      if (entry.is_primary) continue
+      const secNodes: FlatNode[] = []
+      const secEdges: FlatEdge[] = []
+      flattenTree(entry.data.root, null, secNodes, secEdges, entry.lang, false)
+
+      for (const n of secNodes) {
+        if (!primaryNodeKeys.has(nodeKey(n.node))) {
+          nodes.push(n)
+          primaryNodeKeys.add(nodeKey(n.node))
+        }
+      }
+      for (const e of secEdges) {
+        const key = edgeKey(e.source, e.target)
+        if (!primaryEdgeKeys.has(key)) {
+          edges.push(e)
+          primaryEdgeKeys.add(key)
+        }
+      }
+    }
+
+    return { nodes, edges }
+  }
 
   if (!primaryRoot) return { nodes, edges }
 
@@ -216,6 +300,7 @@ interface Props {
   familyEntries?: FamilyEntry[]
   familyExpanding?: boolean
   panelMode?: SheetMode | null
+  graphData?: GraphResponse
 }
 
 function useIsMobile() {
@@ -238,6 +323,7 @@ export function EtymologyMap({
   familyEntries = [],
   familyExpanding = false,
   panelMode = null,
+  graphData,
 }: Props) {
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const [selectedNodes, setSelectedNodes] = useState<EtymologyNode[] | null>(null)
@@ -251,8 +337,8 @@ export function EtymologyMap({
   const animStartEraRef = useRef<number>(0)
 
   const { nodes, edges } = useMemo(
-    () => buildAllFlat(root, familyEntries, primaryLanguage),
-    [root, familyEntries, primaryLanguage],
+    () => buildAllFlat(root, familyEntries, primaryLanguage, graphData),
+    [root, familyEntries, primaryLanguage, graphData],
   )
 
   const eraRange = useMemo(() => {

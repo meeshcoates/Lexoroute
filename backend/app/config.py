@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     rate_limit_api: str = "30/minute"
     translation_engine: str = "wikidata"
     mymemory_email: str | None = None
+    # Atlas expansion: translate the searched word into configured languages and
+    # show each language's own origin tree. Set ENABLE_EXPANSION=false to disable.
+    enable_expansion: bool = True
     # Atlas mode: show the word in every language with its own origin tree, not
     # just genetic cognates — so non-IE languages are intentionally included.
     # Regionally diverse: Europe, Middle East, South Asia, Africa, East Asia.
