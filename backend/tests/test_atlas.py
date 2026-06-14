@@ -55,14 +55,45 @@ async def test_build_atlas_empty_when_no_translations():
     assert fam.entries == [] and fam.status == "done"
 
 
-async def test_build_atlas_skips_failed_fetch():
+async def test_build_atlas_falls_back_to_label_on_failed_fetch():
+    """A failed/empty etymology still pins the translated word on the map
+    (label-only), restoring the breadth of the old atlas."""
     class _FailSource:
         async def fetch_edges(self, word, lang_code, sense=None):
             raise RuntimeError("boom")
 
     translator = _FakeTranslator({"de": ["Salz"]})
     fam = await build_atlas("salt", "en", _FailSource(), translator, ["de"])
-    assert fam.entries == []  # failure skipped, no crash
+    assert len(fam.entries) == 1
+    entry = fam.entries[0]
+    assert entry.lang == "de"
+    assert entry.data.root.lemma == "Salz"
+    assert entry.data.root.source == "label"
+    assert entry.data.root.coordinates is not None  # placed at German's coords
+
+
+async def test_atlas_entry_carries_phonetics():
+    """IPA/translit/gloss from the source's nodes survive into the tree popup."""
+    from app.models.etymology import RawNode
+
+    class _PhoneticSource:
+        async def fetch_edges(self, word, lang_code, sense=None):
+            nid = f"x:{lang_code}:{word}"
+            return RawEtymologyResult(
+                edges=[RawEtymologyEdge(
+                    node_id=nid, lemma=word, lang_code=lang_code,
+                    lang_qid="Q1", parent_id=None, source="test",
+                )],
+                nodes=[RawNode(
+                    node_id=nid, lemma=word, lang_code=lang_code, lang_qid="Q1",
+                    ipa="/x/", transliteration="xlit", gloss="g",
+                )],
+            )
+
+    translator = _FakeTranslator({"de": ["Salz"]})
+    fam = await build_atlas("salt", "en", _PhoneticSource(), translator, ["de"])
+    root = next(e for e in fam.entries if e.lang == "de").data.root
+    assert (root.ipa, root.transliteration, root.gloss) == ("/x/", "xlit", "g")
 
 
 async def test_build_atlas_survives_translator_error():

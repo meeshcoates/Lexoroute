@@ -106,6 +106,11 @@ class EtymologyNode(BaseModel):
     source: str
     children: list[EtymologyNode] = []
     historical_note: str | None = None
+    # Phase 4: lexical metadata carried from the v2 graph so map popups show
+    # IPA / transliteration / gloss for tree-derived (atlas) nodes too.
+    ipa: str | None = None
+    transliteration: str | None = None
+    gloss: str | None = None
 
 
 class EtymologyResponse(BaseModel):

@@ -259,3 +259,42 @@ def build_graph(result: RawEtymologyResult, word: str = "") -> GraphResponse:
 def project_tree(result: RawEtymologyResult) -> EtymologyNode | None:
     """Tree projection of a RawEtymologyResult for the legacy endpoint."""
     return tree_builder.build_tree(result.edges)
+
+
+def graph_to_tree(graph: GraphResponse) -> EtymologyNode | None:
+    """Project a built GraphResponse into an EtymologyNode tree.
+
+    Unlike `project_tree` (which builds from raw edges and so loses lexical
+    metadata), this carries IPA / transliteration / gloss from the reconciled
+    GraphNodes — so atlas map popups show phonetics. Edge direction is
+    child→parent (source_id→target_id); a cycle guard keeps it terminating.
+    """
+    if not graph.nodes:
+        return None
+    by_id = {n.id: n for n in graph.nodes}
+    children: dict[str, list[str]] = {}
+    for e in graph.edges:
+        children.setdefault(e.target_id, []).append(e.source_id)
+
+    def build(nid: str, seen: frozenset[str]) -> EtymologyNode | None:
+        node = by_id.get(nid)
+        if node is None:
+            return None
+        seen = seen | {nid}
+        kids = [build(c, seen) for c in children.get(nid, []) if c not in seen]
+        return EtymologyNode(
+            id=node.id,
+            lemma=node.lemma,
+            language=node.language,
+            language_qid=node.language_qid or node.lang_code or "und",
+            coordinates=node.coordinates,
+            era=node.era,
+            source=node.source,
+            ipa=node.ipa,
+            transliteration=node.transliteration,
+            gloss=node.gloss,
+            children=[k for k in kids if k is not None],
+        )
+
+    root_id = graph.root_ids[0] if graph.root_ids else graph.nodes[0].id
+    return build(root_id, frozenset())

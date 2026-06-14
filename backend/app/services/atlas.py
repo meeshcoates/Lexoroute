@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from app.data.language_registry import LANGUAGE_REGISTRY
 from app.models.etymology import EtymologyNode, EtymologyResponse, FamilyEntry, FamilyResponse
 from app.services import graph_builder
 from app.services.sources.base import EtymologySource
@@ -24,30 +25,58 @@ from app.services.translation.base import TranslationEngine
 logger = logging.getLogger(__name__)
 
 # Bounded so a wide atlas can't hammer Wikidata's rate limit or stall the request.
-_MAX_CONCURRENCY = 6
+_MAX_CONCURRENCY = 8
 
 
 def _count(node: EtymologyNode) -> int:
     return 1 + sum(_count(c) for c in node.children)
 
 
+def _label_entry(candidate: str, target_lang: str) -> FamilyEntry | None:
+    """A single map pin for the translated word when no etymology was traced.
+
+    This restores the breadth of the old atlas (every language with a known
+    translation appears) without storing synthetic *etymology* — the node is
+    tagged source='label' and placed at its language's coordinates. Skipped only
+    when the language has no coordinates to place it on."""
+    entry = LANGUAGE_REGISTRY.get(target_lang)
+    if entry is None or entry.lat is None:
+        return None
+    root = EtymologyNode(
+        id=f"label:{target_lang}:{candidate}",
+        lemma=candidate,
+        language=entry.name,
+        language_qid=entry.qid or target_lang,
+        coordinates=(entry.lat, entry.lng),
+        era=entry.era,
+        source="label",
+        children=[],
+    )
+    return FamilyEntry(
+        lang=target_lang, is_primary=False,
+        data=EtymologyResponse(word=candidate, root=root, node_count=1),
+    )
+
+
 async def _entry_for(
     source: EtymologySource, candidate: str, target_lang: str, sem: asyncio.Semaphore
 ) -> FamilyEntry | None:
+    root: EtymologyNode | None = None
     async with sem:
         try:
             raw = await source.fetch_edges(candidate, target_lang)
+            # graph_to_tree (not project_tree) so phonetics survive into popups.
+            root = graph_builder.graph_to_tree(graph_builder.build_graph(raw, word=candidate))
         except Exception:
             logger.warning("atlas fetch failed: %s [%s]", candidate, target_lang, exc_info=True)
-            return None
-    root = graph_builder.project_tree(raw)
-    if root is None:
-        return None
-    return FamilyEntry(
-        lang=target_lang,
-        is_primary=False,
-        data=EtymologyResponse(word=candidate, root=root, node_count=_count(root)),
-    )
+    if root is not None:
+        return FamilyEntry(
+            lang=target_lang,
+            is_primary=False,
+            data=EtymologyResponse(word=candidate, root=root, node_count=_count(root)),
+        )
+    # No etymology (or fetch failed): still pin the translated word on the map.
+    return _label_entry(candidate, target_lang)
 
 
 async def build_atlas(

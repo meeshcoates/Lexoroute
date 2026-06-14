@@ -235,9 +235,8 @@ async def etymology_family(
         raise HTTPException(status_code=503, detail="Translation engine not configured")
 
     src = _SOURCES[source]
-    target_langs = settings.expand_langs[: settings.atlas_max_langs]
     try:
-        return await build_atlas(word.strip(), lang, src, translator, target_langs)
+        return await build_atlas(word.strip(), lang, src, translator, settings.atlas_langs)
     except Exception as exc:
         log.warning("atlas build failed", exc_info=True)
         raise HTTPException(status_code=502, detail=f"Atlas error: {exc}") from exc

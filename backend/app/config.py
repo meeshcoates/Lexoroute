@@ -43,8 +43,11 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------
     # When True the wiktextract source (and combined merge) read from a local
     # indexed sidecar built by `app.scripts.ingest_wiktextract`. When the index
-    # is missing the source degrades to empty (never hard-fails the request).
-    wiktextract_enabled: bool = False
+    # is missing the source degrades to empty (never hard-fails the request), so
+    # defaulting True is safe post-Phase-3: combined gains IPA/translit/gloss
+    # wherever the index has data, and a deploy without an index just behaves as
+    # before. Set WIKTEXTRACT_ENABLED=false to force off.
+    wiktextract_enabled: bool = True
     # On-disk index path. Relative to the backend cwd (dev commands run from
     # `backend/`), so this resolves to `backend/data/wiktextract.sqlite` — NOT
     # `backend/backend/data/...`. The source resolves it against the backend root.
@@ -81,10 +84,20 @@ class Settings(BaseSettings):
     # Bound the recursive ancestry walk so a cyclic/self-referential entry can't
     # loop forever.
     wiktextract_max_depth: int = 16
-    # Translation Atlas (Phase 4): computed on the fly per request, so cap how
-    # many languages are traced to keep latency and Wikidata load bounded. Uses
-    # the first N of expand_langs.
-    atlas_max_langs: int = 16
+    # Translation Atlas (Phase 4): computed on the fly per request. A globally
+    # diverse, bounded list (NOT the first-N of expand_langs, which is
+    # European-heavy and dropped Farsi/Arabic/Hindi/CJK). Tune to trade breadth
+    # for latency.
+    atlas_langs: list[str] = [
+        # Europe
+        "de", "nl", "sv", "fr", "it", "es", "pt", "ru", "pl", "uk", "el", "la",
+        # Middle East
+        "ar", "fa", "he",
+        # South Asia
+        "hi",
+        # Turkic / East Asia
+        "tr", "zh", "ja", "ko",
+    ]
     # Atlas mode: show the word in every language with its own origin tree, not
     # just genetic cognates — so non-IE languages are intentionally included.
     # Regionally diverse: Europe, Middle East, South Asia, Africa, East Asia.
