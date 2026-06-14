@@ -2,14 +2,17 @@ import asyncio
 import logging
 import unicodedata
 
+from app.config import settings
 from app.models.etymology import RawEtymologyEdge, RawEtymologyResult
 from app.services.sources.wikidata import WikidataSource
+from app.services.sources.wiktextract import WiktextractSource
 from app.services.sources.wiktionary import WiktionarySource
 
 logger = logging.getLogger(__name__)
 
 _wikidata = WikidataSource()
 _wiktionary = WiktionarySource()
+_wiktextract = WiktextractSource()
 
 
 def _node_key(edge: RawEtymologyEdge) -> tuple[str, str, str]:
@@ -19,7 +22,7 @@ def _node_key(edge: RawEtymologyEdge) -> tuple[str, str, str]:
     # cannot supply a reliable lang_code (e.g. Wikidata + ambiguous QID). Include
     # source_entry_id so homographs from distinct entries remain distinct.
     lemma = unicodedata.normalize("NFC", edge.lemma).strip()
-    return edge.lang_code or edge.lang_qid, lemma, edge.source_entry_id or "entry:none"
+    return edge.lang_code or edge.lang_qid or "und", lemma, edge.source_entry_id or "entry:none"
 
 
 def _source_priority(edge: RawEtymologyEdge) -> tuple[int, int]:
@@ -103,32 +106,65 @@ _EMPTY = RawEtymologyResult(edges=[])
 
 
 class CombinedSource:
-    """Runs Wikidata and Wiktionary concurrently and merges equivalent nodes."""
+    """Runs the available sources concurrently and merges equivalent nodes.
+
+    Wikidata + Wiktionary always run. Wiktextract joins only when enabled (and
+    its local index exists) — otherwise it returns empty and contributes nothing,
+    so the default configuration behaves exactly as before.
+
+    Edges from all sources are merged on canonical identity (`_merge_edges`).
+    Wiktextract's `nodes` (carrying IPA/translit/gloss + parent-only ancestors)
+    and `events` (n-ary compounds) are passed through; the builder reconciles
+    them with the merged edges via its node universe.
+    """
 
     async def fetch_edges(self, word: str, lang_code: str) -> RawEtymologyResult:
-        results = await asyncio.gather(
+        labels = ["wikidata", "wiktionary"]
+        coros = [
             _wikidata.fetch_edges(word, lang_code),
             _wiktionary.fetch_edges(word, lang_code),
-            return_exceptions=True,
-        )
+        ]
+        if settings.wiktextract_enabled:
+            labels.append("wiktextract")
+            coros.append(_wiktextract.fetch_edges(word, lang_code))
 
-        if isinstance(results[0], Exception):
-            logger.warning("Wikidata source failed: %s", results[0])
-        if isinstance(results[1], Exception):
-            logger.warning("Wiktionary source failed: %s", results[1])
+        results = await asyncio.gather(*coros, return_exceptions=True)
 
-        wikidata_result: RawEtymologyResult = results[0] if not isinstance(results[0], Exception) else _EMPTY
-        wiktionary_result: RawEtymologyResult = results[1] if not isinstance(results[1], Exception) else _EMPTY
+        by_label: dict[str, RawEtymologyResult] = {}
+        for label, res in zip(labels, results):
+            if isinstance(res, Exception):
+                logger.warning("%s source failed: %s", label, res)
+                by_label[label] = _EMPTY
+            else:
+                by_label[label] = res
 
-        wikidata_edges = wikidata_result.edges
-        wiktionary_edges = wiktionary_result.edges
-        edges = _merge_edges([*wiktionary_edges, *wikidata_edges])
-        diagnostics = [*wiktionary_result.diagnostics, *wikidata_result.diagnostics]
+        wikidata_result = by_label["wikidata"]
+        wiktionary_result = by_label["wiktionary"]
+        wiktextract_result = by_label.get("wiktextract", _EMPTY)
+
+        # Wiktionary first so it wins source-priority ties (better historical chains).
+        edges = _merge_edges([
+            *wiktionary_result.edges,
+            *wiktextract_result.edges,
+            *wikidata_result.edges,
+        ])
+        diagnostics = [
+            *wiktionary_result.diagnostics,
+            *wiktextract_result.diagnostics,
+            *wikidata_result.diagnostics,
+        ]
 
         logger.info(
-            "CombinedSource: merged wiktionary (%d nodes) and wikidata (%d nodes) into %d nodes",
-            len(wiktionary_edges),
-            len(wikidata_edges),
+            "CombinedSource: merged wiktionary (%d) + wiktextract (%d) + wikidata (%d) → %d edges",
+            len(wiktionary_result.edges),
+            len(wiktextract_result.edges),
+            len(wikidata_result.edges),
             len(edges),
         )
-        return RawEtymologyResult(edges=edges, diagnostics=diagnostics)
+        # Only Wiktextract emits referentially-complete nodes + n-ary events today.
+        return RawEtymologyResult(
+            edges=edges,
+            nodes=wiktextract_result.nodes,
+            events=wiktextract_result.events,
+            diagnostics=diagnostics,
+        )

@@ -147,15 +147,12 @@ def test_old_east_slavic_has_own_qid():
 # [Phase 3] Semitic ancestry chain
 # ---------------------------------------------------------------------------
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[Phase 3] sem-pro has no QID in _LANG_QID; ملح chain truncates before Proto-Semitic",
-)
 def test_milh_reaches_proto_semitic():
     """Arabic *ملح* must trace back to Proto-Semitic (sem-pro).
 
-    Currently fails because sem-pro is absent from _LANG_QID and the parser
-    bridge logic skips unknown codes rather than keeping the node.
+    Fixed in Phase 3: sem-pro is now in the registry (Q1658554) and the parser
+    keeps every chain node instead of skipping unknown codes, so the
+    Proto-Semitic node survives.
     """
     edges = _parse_chain("ملح", "ar", _MILH_AR)
     # sem-pro Wikidata QID is unknown — Phase 3 adds it to the registry.
@@ -168,24 +165,17 @@ def test_milh_reaches_proto_semitic():
 # [Phase 3] Bridge-suppression — known existing bug
 # ---------------------------------------------------------------------------
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[Phase 3] Parser bridges across unknown intermediate codes: "
-           "en→ang directly when zxx sits between them (wiktionary.py:204-212)",
-)
 def test_parser_does_not_bridge_over_unknown_intermediate_code():
     """A chain A→B(unknown QID)→C(known QID) must NOT produce A→C.
 
-    Current (buggy) behaviour: when B has no QID the parser's forward walk
-    skips B and assigns C as A's parent, fabricating an ancestry edge.
+    Old (buggy) behaviour: when B had no QID the parser's forward walk skipped B
+    and assigned C as A's parent, fabricating an ancestry edge.
 
-    Expected behaviour: A's parent_id should NOT point to C — either A has no
-    parent, or B is emitted as a node with no QID/coordinates, but A must not
-    be directly linked to C.
+    Fixed in Phase 3: every chain node is emitted and linked to its immediate
+    successor, so B (zxx, no QID) is kept and A's parent is B — never C.
 
     Wikitext: en → zxx(no QID) → ang(Q42365)
-    Current result: en gets parent_id = "wiktionary:ang:sealt"  (bridge)
-    Correct result: en has no parent_id (or a zxx node with no QID)
+    Correct result: en's parent is the zxx node, not ang.
     """
     wikitext = (
         "==English==\n"

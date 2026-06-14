@@ -147,17 +147,23 @@ def _parse_chain(word: str, lang_code: str, wikitext: str) -> list[RawEtymologyE
             (lang, _clean_lemma(raw)) for _, lang, raw in matches
         ]
 
+        # Emit EVERY node and link each to its IMMEDIATE successor in the chain.
+        #
+        # We deliberately do NOT skip nodes whose lang code has no QID, and we do
+        # NOT walk forward to the next known-QID node. The old forward-walk
+        # fabricated ancestry: for A→B(unknown)→C it dropped B and linked A→C,
+        # inventing an edge that the source never stated. Now an unknown-code node
+        # is kept (lang_qid=None, no coordinates) and the real adjacency A→B→C is
+        # preserved (roadmap Phase 3: "keep the node, don't bridge and don't drop").
+        #
+        # `matches[i]` describes the edge from chain[i] to chain[i+1], so the
+        # relation index lines up with the immediate-successor link.
         for i, (node_lang, node_lemma) in enumerate(chain):
-            lang_qid = _LANG_QID.get(node_lang)
-            if not lang_qid:
-                continue
+            lang_qid = _LANG_QID.get(node_lang)  # may be None for unknown codes
             parent_id: str | None = None
-            # Walk forward to find the next node that has a known QID.
-            for j in range(i + 1, len(chain)):
-                p_lang, p_lemma = chain[j]
-                if _LANG_QID.get(p_lang):
-                    parent_id = _node_id(source_entry_id, p_lang, p_lemma)
-                    break
+            if i + 1 < len(chain):
+                p_lang, p_lemma = chain[i + 1]
+                parent_id = _node_id(source_entry_id, p_lang, p_lemma)
             relation = (
                 _RELATION_MAP.get(matches[i][0], "inherited")
                 if parent_id is not None and i < len(matches)

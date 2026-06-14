@@ -111,7 +111,17 @@ export function EtymologyPanel({ root, mode, onModeChange }: Props) {
               </div>
               <div className="min-w-0">
                 <p className="font-semibold text-[#F1ECE2] leading-snug">{node.lemma}</p>
+                {(node.ipa || node.transliteration) && (
+                  <p className="text-[#9DB8C7] text-xs mt-0.5">
+                    {node.ipa && <span>{node.ipa}</span>}
+                    {node.ipa && node.transliteration && <span className="text-[#5E6B62]"> · </span>}
+                    {node.transliteration && <span className="italic">{node.transliteration}</span>}
+                  </p>
+                )}
                 <p className="text-[#D0A06B] text-xs mt-0.5">{node.language}</p>
+                {node.gloss && (
+                  <p className="text-[#B9C2B8] text-xs mt-0.5 leading-snug">‘{node.gloss}’</p>
+                )}
                 {node.era !== null && (
                   <span className="inline-block mt-1 px-1.5 py-px rounded text-[10px]
                     bg-[#B9824A]/18 text-[#D0A06B] border border-[#B9824A]/45">

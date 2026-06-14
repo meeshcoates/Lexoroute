@@ -1,5 +1,6 @@
 from app.models.etymology import RawEtymologyEdge, EtymologyNode
 from app.data.language_coords import LANGUAGE_COORDS
+from app.data.language_registry import LANGUAGE_REGISTRY
 
 
 def build_tree(edges: list[RawEtymologyEdge]) -> EtymologyNode | None:
@@ -8,14 +9,31 @@ def build_tree(edges: list[RawEtymologyEdge]) -> EtymologyNode | None:
 
     nodes: dict[str, EtymologyNode] = {}
     for edge in edges:
-        info = LANGUAGE_COORDS.get(edge.lang_qid)
+        # Resolve display name + coords, preferring the code-keyed registry, then
+        # the legacy QID-keyed coords. Unknown-code nodes (lang_qid=None) keep a
+        # string stand-in so the legacy EtymologyNode (non-null language/qid) is
+        # still valid — the v1 tree path never crashes on a kept unknown node.
+        registry_entry = LANGUAGE_REGISTRY.get(edge.lang_code) if edge.lang_code else None
+        coords_info = LANGUAGE_COORDS.get(edge.lang_qid) if edge.lang_qid else None
+        if registry_entry:
+            language = registry_entry.name
+            coordinates = (registry_entry.lat, registry_entry.lng) if registry_entry.lat is not None else None
+            era = registry_entry.era
+        elif coords_info:
+            language = coords_info.name
+            coordinates = (coords_info.lat, coords_info.lng)
+            era = coords_info.era
+        else:
+            language = edge.lang_code or edge.lang_qid or "Unknown"
+            coordinates = None
+            era = None
         nodes[edge.node_id] = EtymologyNode(
             id=edge.node_id,
             lemma=edge.lemma,
-            language=info.name if info else edge.lang_qid,
-            language_qid=edge.lang_qid,
-            coordinates=(info.lat, info.lng) if info else None,
-            era=info.era if info else None,
+            language=language,
+            language_qid=edge.lang_qid or edge.lang_code or "und",
+            coordinates=coordinates,
+            era=era,
             source=edge.source,
             children=[],
         )

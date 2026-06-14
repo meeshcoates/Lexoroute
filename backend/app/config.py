@@ -20,8 +20,67 @@ class Settings(BaseSettings):
     translation_engine: str = "wikidata"
     mymemory_email: str | None = None
     # Atlas expansion: translate the searched word into configured languages and
-    # show each language's own origin tree. Set ENABLE_EXPANSION=false to disable.
-    enable_expansion: bool = True
+    # show each language's own origin tree.
+    # DISABLED by default during Phases 1–3 (roadmap 1e): the legacy expansion
+    # path writes no-`mode` Query/ConceptGroup nodes and synthetic label nodes,
+    # which both pollute the cache and violate the Phase-2 NODE KEY constraints
+    # (which require `mode`). Re-enabled in Phase 4 once expansion writes
+    # mode-tagged, non-synthetic results. Set ENABLE_EXPANSION=true to force on.
+    enable_expansion: bool = False
+    # Phase 2/3 graph snapshot versioning.
+    # Bumped when the snapshot schema changes. Snapshots below this version are
+    # treated as stale and ignored by get_graph / get_family.
+    #   v2 (Phase 3): snapshots now persist IPA / transliteration / gloss /
+    #   confidence / edge source / n-ary derivation events, so a cache hit
+    #   returns the same data as the originating fetch.
+    graph_schema_version: int = 2
+    # Dev escape hatch: when True, skip all Neo4j graph-cache reads/writes so
+    # polluted v1 data can't leak while building. Set in .env during development.
+    bypass_legacy_cache: bool = False
+
+    # ------------------------------------------------------------------
+    # Phase 3 — Wiktextract / kaikki local ingestion
+    # ------------------------------------------------------------------
+    # When True the wiktextract source (and combined merge) read from a local
+    # indexed sidecar built by `app.scripts.ingest_wiktextract`. When the index
+    # is missing the source degrades to empty (never hard-fails the request).
+    wiktextract_enabled: bool = False
+    # On-disk index path. Relative to the backend cwd (dev commands run from
+    # `backend/`), so this resolves to `backend/data/wiktextract.sqlite` — NOT
+    # `backend/backend/data/...`. The source resolves it against the backend root.
+    wiktextract_index_path: str = "data/wiktextract.sqlite"
+    # Source-language entries to import (the words users search). The index stays
+    # small because we keep only these + the ancestor codes below.
+    wiktextract_langs: list[str] = [
+        "en", "de", "fr", "es", "it", "pt", "nl", "ru", "ar", "fa",
+        "tr", "hi", "he", "sa", "el", "sv", "pl", "uk", "zh", "ja", "ko",
+    ]
+    # Proto/historical codes that ancestry chains pass THROUGH. Filtering by
+    # wiktextract_langs alone would truncate chains (e.g. ملح never reaching
+    # Proto-Semitic), so these are imported too (roadmap Phase 3 ancestry-aware
+    # filtering).
+    wiktextract_required_ancestor_langs: list[str] = [
+        # Germanic
+        "enm", "ang", "gem-pro", "gmw-pro", "gmh", "goh", "osx", "dum", "non", "got",
+        # Italic / Romance
+        "la", "la-lat", "la-vul", "la-med", "la-cla", "itc-pro", "fro", "frm", "pro",
+        # Hellenic
+        "grc",
+        # Indo-Iranian / Indo-European
+        "ine-pro", "iir-pro", "ira-pro", "sa", "peo", "pal", "xbc",
+        # Slavic
+        "sla-pro", "orv", "cu",
+        # Semitic
+        "ar-cls", "sem-pro", "sem-wes-pro", "syc", "arc", "akk", "hbo",
+        # Armenian
+        "xcl",
+    ]
+    # Upstream raw combined dump (stream-filtered during ingest). Documented for
+    # the refresh command; not fetched at runtime.
+    wiktextract_dump_url: str = "https://kaikki.org/dictionary/raw-wiktextract-data.jsonl.gz"
+    # Bound the recursive ancestry walk so a cyclic/self-referential entry can't
+    # loop forever.
+    wiktextract_max_depth: int = 16
     # Atlas mode: show the word in every language with its own origin tree, not
     # just genetic cognates — so non-IE languages are intentionally included.
     # Regionally diverse: Europe, Middle East, South Asia, Africa, East Asia.

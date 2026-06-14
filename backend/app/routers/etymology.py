@@ -9,11 +9,12 @@ from app.config import settings
 from app.limiter import limiter
 from app.models.etymology import EtymologyResponse, FamilyResponse, GraphResponse, RecentSearchesResponse
 from app.services.etymology_service import get_etymology
-from app.services import graph_builder, tree_builder
+from app.services import graph_builder
 from app.services.graph_cache import get_graph_cache
 from app.services.sources.combined import CombinedSource
 from app.services.sources.base import EtymologySource
 from app.services.sources.wikidata import WikidataSource
+from app.services.sources.wiktextract import WiktextractSource
 from app.services.sources.wiktionary import WiktionarySource
 
 log = logging.getLogger(__name__)
@@ -24,6 +25,7 @@ _SOURCES: dict[str, EtymologySource] = {
     "combined": CombinedSource(),
     "wikidata": WikidataSource(),
     "wiktionary": WiktionarySource(),
+    "wiktextract": WiktextractSource(),
 }
 
 _llm_source = None
@@ -60,78 +62,44 @@ async def etymology(
     request: Request,
     word: str = Query(..., min_length=1, max_length=100),
     lang: str = Query(default="en", min_length=2, max_length=10),
-    source: str = Query(default="combined", pattern="^(combined|wikidata|wiktionary|llm)$"),
+    source: str = Query(default="combined", pattern="^(combined|wikidata|wiktionary|wiktextract|llm)$"),
 ) -> EtymologyResponse:
     if source == "llm" and len(word.strip()) > 50:
         raise HTTPException(status_code=422, detail="Word must be 50 characters or fewer for AI lookup")
 
     clean_word = word.strip()
     cache = get_graph_cache(request)
-    result: EtymologyResponse | None = None
 
-    # Cache hit
-    if cache:
+    # Phase 3: the legacy Neo4j tree cache (HAS_ROOT / DERIVED_FROM and mode-less
+    # Query writes) is retired. It predates the v2 mode-keyed schema, and its
+    # writes now violate the `query_unique_v2` NODE KEY (mode missing) → silent
+    # failures. Non-LLM sources are served by the v2 graph endpoint; v1 remains
+    # only for the LLM tree+story shape and external callers, and no longer reads
+    # or writes the tree cache — it just records the search for /recent.
+    if source == "llm":
+        if _llm_source is None:
+            raise HTTPException(status_code=503, detail="LLM source not configured (add OPENAI_API_KEY to .env)")
+        result = await _llm_source.build_response(clean_word, lang)
+    else:
+        src = _SOURCES[source]
         try:
-            result = await cache.get(clean_word, lang, source)
-            if result:
-                log.info("cache hit: %s [%s/%s]", clean_word, lang, source)
-        except Exception:
-            log.warning("graph cache read failed", exc_info=True)
+            result = await get_etymology(word=clean_word, lang_code=lang, source=src)
+        except httpx.TimeoutException:
+            raise HTTPException(status_code=408, detail="Wikidata query timed out")
+        except httpx.HTTPStatusError as e:
+            raise HTTPException(status_code=502, detail=f"Wikidata error: {e.response.status_code}")
 
-    # Fetch from source on cache miss
     if result is None:
-        if source == "llm":
-            if _llm_source is None:
-                raise HTTPException(status_code=503, detail="LLM source not configured (add OPENAI_API_KEY to .env)")
-            result = await _llm_source.build_response(clean_word, lang)
-        else:
-            src = _SOURCES[source]
-            try:
-                result = await get_etymology(word=clean_word, lang_code=lang, source=src)
-            except httpx.TimeoutException:
-                raise HTTPException(status_code=408, detail="Wikidata query timed out")
-            except httpx.HTTPStatusError as e:
-                raise HTTPException(status_code=502, detail=f"Wikidata error: {e.response.status_code}")
+        raise HTTPException(
+            status_code=404,
+            detail=f"No etymology found for '{word}' in language '{lang}'",
+        )
 
-        if result is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f"No etymology found for '{word}' in language '{lang}'",
-            )
-
-        # Store in cache
-        if cache:
-            try:
-                await cache.store(clean_word, lang, source, result)
-                log.info("cached: %s [%s/%s]", clean_word, lang, source)
-            except Exception:
-                log.warning("graph cache write failed", exc_info=True)
-
-    # Trigger background expansion — runs on cache hit AND miss, so a word
-    # expanded under older logic re-expands once should_expand detects it.
-    # Gated by enable_expansion (set False during Phases 1–3 while cache model migrates).
-    if settings.enable_expansion and cache and source != "llm":
-        translator = _get_translator(request)
-        if translator:
-            try:
-                should = await cache.should_expand(clean_word, lang, source)
-                if should:
-                    from app.services.expansion import expand_word
-                    task = asyncio.create_task(
-                        expand_word(clean_word, lang, source, cache, translator, settings.expand_langs)
-                    )
-                    _background_tasks.add(task)
-                    task.add_done_callback(_background_tasks.discard)
-                    log.info("expansion triggered: %s [%s/%s]", clean_word, lang, source)
-            except Exception:
-                log.warning("failed to trigger expansion", exc_info=True)
-
-    # Record the user-initiated search for the "recently explored" feed.
-    # Kept outside the enable_expansion gate so /recent still works when expansion
-    # is disabled during Phases 1–3.
+    # Record the user-initiated search for the "recently explored" feed using the
+    # mode-keyed v2 Query node (schema-consistent; /recent excludes llm anyway).
     if cache and source != "llm":
         try:
-            await cache.record_search(clean_word, lang, source)
+            await cache.record_search_v2(clean_word, lang, source)
         except Exception:
             log.warning("failed to record recent search", exc_info=True)
 
@@ -148,44 +116,54 @@ async def etymology_v2(
     request: Request,
     word: str = Query(..., min_length=1, max_length=100),
     lang: str = Query(default="en", min_length=2, max_length=10),
-    source: str = Query(default="combined", pattern="^(combined|wikidata|wiktionary)$"),
+    source: str = Query(default="combined", pattern="^(combined|wikidata|wiktionary|wiktextract)$"),
 ) -> GraphResponse:
     clean_word = word.strip()
-    src = _SOURCES[source]
-    try:
-        raw = await src.fetch_edges(clean_word, lang)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Source error: {exc}") from exc
-
-    if not raw.edges:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No etymology found for '{word}' in language '{lang}'",
-        )
-
     cache = get_graph_cache(request)
-    if cache:
-        root = graph_builder.project_tree(raw)
-        if root:
-            try:
-                if await cache.get(clean_word, lang, source) is None:
-                    await cache.store(
-                        clean_word,
-                        lang,
-                        source,
-                        EtymologyResponse(
-                            word=clean_word,
-                            root=root,
-                            node_count=tree_builder.count_nodes(root),
-                        ),
-                    )
-            except Exception:
-                log.warning("failed to store v2 tree projection", exc_info=True)
+    graph: GraphResponse | None = None
 
+    # Phase-2: serve from the query-scoped snapshot on a hit.
+    # The v2 endpoint NEVER reads the old tree cache (avoid serving polluted data).
+    if cache:
         try:
-            await cache.record_search(clean_word, lang, source)
+            graph = await cache.get_graph(clean_word, lang, source)
+            if graph:
+                log.info("v2 cache hit: %s [%s/%s]", clean_word, lang, source)
         except Exception:
-            log.warning("failed to record recent search for v2", exc_info=True)
+            log.warning("v2 graph cache read failed", exc_info=True)
+
+    # Cache miss → fetch fresh from the source and persist the snapshot.
+    if graph is None:
+        src = _SOURCES[source]
+        try:
+            raw = await src.fetch_edges(clean_word, lang)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Source error: {exc}") from exc
+
+        if not raw.edges:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No etymology found for '{word}' in language '{lang}'",
+            )
+
+        graph = graph_builder.build_graph(raw, word=clean_word)
+
+        if cache:
+            try:
+                await cache.store_graph(clean_word, lang, source, graph)
+                log.info("v2 snapshot stored: %s [%s/%s]", clean_word, lang, source)
+            except Exception:
+                log.warning("failed to store v2 graph snapshot", exc_info=True)
+
+    # Side effects that must fire on BOTH cache hit and miss (mirrors v1):
+    #   - record the search so /recent stays correct even when served from cache
+    #   - re-trigger expansion when should_expand flags stale logic
+    #     (gated by enable_expansion — off during Phases 1–3 per roadmap 1e)
+    if cache:
+        try:
+            await cache.record_search_v2(clean_word, lang, source)
+        except Exception:
+            log.warning("failed to record v2 recent search", exc_info=True)
 
         if settings.enable_expansion:
             translator = _get_translator(request)
@@ -203,7 +181,7 @@ async def etymology_v2(
                 except Exception:
                     log.warning("failed to trigger v2 expansion", exc_info=True)
 
-    return graph_builder.build_graph(raw, word=clean_word)
+    return graph
 
 
 @router.get("/recent", response_model=RecentSearchesResponse)
@@ -229,14 +207,16 @@ async def etymology_family(
     request: Request,
     word: str = Query(..., min_length=1, max_length=100),
     lang: str = Query(default="en", min_length=2, max_length=10),
-    source: str = Query(default="combined", pattern="^(combined|wikidata|wiktionary)$"),
+    source: str = Query(default="combined", pattern="^(combined|wikidata|wiktionary|wiktextract)$"),
 ) -> FamilyResponse:
     cache = get_graph_cache(request)
     if not cache:
         raise HTTPException(status_code=503, detail="Graph cache not configured")
 
     try:
-        result = await cache.get_family(word.strip(), lang, source)
+        # Phase 2: gate on schema_version — stale v1 family data is never served.
+        # Returns None until v2 family snapshots exist (expansion re-enabled Phase 4).
+        result = await cache.get_family_v2(word.strip(), lang, source)
     except Exception:
         log.warning("family cache read failed", exc_info=True)
         raise HTTPException(status_code=500, detail="Cache read error")

@@ -92,6 +92,10 @@ LANGUAGE_REGISTRY: dict[str, LanguageEntry] = {
     "iir-pro": LanguageEntry("Proto-Indo-Iranian",  qid="Q37575",     lat=46.0,  lng=48.0,  era=-3500),
     # Historical — Semitic
     "ar-cls":  LanguageEntry("Classical Arabic",    qid="Q13955",     lat=24.7,  lng=46.7,  era=700),
+    # Proto-Semitic: verified Q1658554 (reconstructed ancestor of the Semitic family)
+    "sem-pro": LanguageEntry("Proto-Semitic",       qid="Q1658554",   lat=30.0,  lng=40.0,  era=-3750),
+    # Proto-West Semitic: verified Q98021726
+    "sem-wes-pro": LanguageEntry("Proto-West Semitic", qid="Q98021726", lat=32.0, lng=37.0,  era=-3000),
     # Classical Syriac: verified Q33538 (not Q9168 Old Persian)
     "syc":     LanguageEntry("Classical Syriac",    qid="Q33538",     lat=36.0,  lng=37.0,  era=300),
     # Historical — Armenian

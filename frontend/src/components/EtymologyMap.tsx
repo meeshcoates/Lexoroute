@@ -122,6 +122,9 @@ function graphNodeToEtymologyNode(gn: GraphNode): EtymologyNode {
     era: gn.era,
     source: gn.source,
     children: [],
+    ipa: gn.ipa,
+    transliteration: gn.transliteration,
+    gloss: gn.gloss,
   }
 }
 

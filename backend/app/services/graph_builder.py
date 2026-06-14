@@ -12,6 +12,8 @@ import unicodedata
 from app.data.language_coords import LANGUAGE_COORDS
 from app.data.language_registry import LANGUAGE_REGISTRY
 from app.models.etymology import (
+    DerivationComponent,
+    DerivationEvent,
     EtymologyNode,
     GraphEdge,
     GraphNode,
@@ -24,15 +26,26 @@ from app.services import tree_builder
 logger = logging.getLogger(__name__)
 
 
-def _canonical_id(edge: RawEtymologyEdge) -> str:
-    """Deterministic blake2b node identity.
+def _canonical_id_fields(
+    lemma: str,
+    lang_code: str | None,
+    lang_qid: str | None,
+    source_entry_id: str | None,
+) -> str:
+    """Deterministic blake2b node identity from a node's defining fields.
 
-    Uses lang_code when available; falls back to QID-based sentinel so nodes
-    from Wikidata-only chains still get a stable id.
+    Provisional Phase-1/3 identity: (lemma_identity, canonical_lang_key,
+    sense:none, stage:none, entry_key). NFC + trim only (no case/diacritic
+    folding). Identity keys are never None (Neo4j NODE KEY rejects nulls).
     """
-    lemma_identity = unicodedata.normalize("NFC", edge.lemma).strip()
-    canonical_lang_key = edge.lang_code or f"und-qid-{edge.lang_qid}"
-    entry_key = f"entry:{edge.source_entry_id}" if edge.source_entry_id else "entry:none"
+    lemma_identity = unicodedata.normalize("NFC", lemma).strip()
+    if lang_code:
+        canonical_lang_key = lang_code
+    elif lang_qid:
+        canonical_lang_key = f"und-qid-{lang_qid}"
+    else:
+        canonical_lang_key = "und-unknown"
+    entry_key = f"entry:{source_entry_id}" if source_entry_id else "entry:none"
     payload = json.dumps(
         {
             "lemma_identity": lemma_identity,
@@ -47,19 +60,28 @@ def _canonical_id(edge: RawEtymologyEdge) -> str:
     return hashlib.blake2b(payload.encode("utf-8"), digest_size=16).hexdigest()
 
 
-def _resolve_metadata(edge: RawEtymologyEdge) -> tuple[str, tuple[float, float] | None, int | None]:
-    """Return (language_name, coordinates, era) for an edge node."""
-    if edge.lang_code:
-        entry = LANGUAGE_REGISTRY.get(edge.lang_code)
+def _canonical_id(edge: RawEtymologyEdge) -> str:
+    return _canonical_id_fields(edge.lemma, edge.lang_code, edge.lang_qid, edge.source_entry_id)
+
+
+def _resolve_metadata(
+    lang_code: str | None, lang_qid: str | None
+) -> tuple[str, tuple[float, float] | None, int | None]:
+    """Return (language_name, coordinates, era) for a node's lang fields."""
+    if lang_code:
+        entry = LANGUAGE_REGISTRY.get(lang_code)
         if entry:
             coords = (entry.lat, entry.lng) if entry.lat is not None else None
             return entry.name, coords, entry.era
 
-    info = LANGUAGE_COORDS.get(edge.lang_qid)
-    if info:
-        return info.name, (info.lat, info.lng), info.era
+    if lang_qid:
+        info = LANGUAGE_COORDS.get(lang_qid)
+        if info:
+            return info.name, (info.lat, info.lng), info.era
 
-    return edge.lang_qid, None, None
+    # Unknown code with no registry/coords entry: keep a display string (the code
+    # or QID), no coordinates. Never return None — GraphNode.language is required.
+    return (lang_code or lang_qid or "Unknown"), None, None
 
 
 def _has_cycle(edges: list[RawEtymologyEdge]) -> bool:
@@ -96,62 +118,100 @@ def _has_cycle(edges: list[RawEtymologyEdge]) -> bool:
 
 
 def build_graph(result: RawEtymologyResult, word: str = "") -> GraphResponse:
-    """Build a canonical DAG from raw etymology edges."""
+    """Build a canonical DAG from a RawEtymologyResult.
+
+    The node set is the union of `result.nodes` (authoritative — carries lexical
+    metadata and parent-only/terminal nodes that no edge names as a child) and
+    the edge endpoints (so edge-only sources still work). Canonical IDs are
+    byte-identical to the edge-only computation, so existing callers are stable.
+    """
     edges = result.edges
-    if not edges:
+    if not edges and not result.nodes:
         return GraphResponse(
-            word=word,
-            nodes=[],
-            edges=[],
-            root_ids=[],
-            node_count=0,
+            word=word, nodes=[], edges=[], root_ids=[], node_count=0,
             diagnostics=list(result.diagnostics),
         )
 
     _has_cycle(edges)  # log cycles but do not drop edges
-
-    # Referential completeness: every parent_id must resolve to a node.
-    # Log and record diagnostics for dangling references; do not drop edges.
-    node_ids_in_edges = {e.node_id for e in edges}
     diagnostics: list[str] = list(result.diagnostics)
+
+    # 1. Node universe: raw node_id → defining fields.
+    universe: dict[str, dict] = {}
+
+    def _seed(nid, *, lemma, lang_code, lang_qid, source_entry_id, source,
+              kind="normal", confidence=1.0, ipa=None, transliteration=None, gloss=None):
+        cur = universe.get(nid)
+        if cur is None:
+            universe[nid] = {
+                "lemma": lemma, "lang_code": lang_code, "lang_qid": lang_qid,
+                "source_entry_id": source_entry_id, "source": source,
+                "kind": kind, "confidence": confidence,
+                "ipa": ipa, "transliteration": transliteration, "gloss": gloss,
+            }
+        else:
+            if cur["source"] is None:
+                cur["source"] = source
+            cur["ipa"] = cur["ipa"] or ipa
+            cur["transliteration"] = cur["transliteration"] or transliteration
+            cur["gloss"] = cur["gloss"] or gloss
+            if cur["source_entry_id"] is None:
+                cur["source_entry_id"] = source_entry_id
+
+    # Authoritative node records first (carry IPA / translit / gloss / kind).
+    for n in result.nodes:
+        _seed(n.node_id, lemma=n.lemma, lang_code=n.lang_code, lang_qid=n.lang_qid,
+              source_entry_id=n.source_entry_id, source=None, kind=n.kind,
+              confidence=n.confidence, ipa=n.ipa,
+              transliteration=n.transliteration, gloss=n.gloss)
+    # Edge endpoints (edge-only sources; also supplies the node's source string).
+    for e in edges:
+        _seed(e.node_id, lemma=e.lemma, lang_code=e.lang_code, lang_qid=e.lang_qid,
+              source_entry_id=e.source_entry_id, source=e.source)
+
+    default_source = edges[0].source if edges else "wiktextract"
+
+    # 2. Canonical id per raw node id.
+    id_map: dict[str, str] = {
+        nid: _canonical_id_fields(f["lemma"], f["lang_code"], f["lang_qid"], f["source_entry_id"])
+        for nid, f in universe.items()
+    }
+
+    # Referential completeness: a parent_id must resolve to a known node.
     for edge in edges:
-        if edge.parent_id and edge.parent_id not in node_ids_in_edges:
+        if edge.parent_id and edge.parent_id not in universe:
             msg = f"dangling_parent: {edge.node_id!r} → {edge.parent_id!r} (parent has no node)"
             logger.warning("graph_builder: %s", msg)
             diagnostics.append(msg)
 
-    # Map old raw node_id → canonical id
-    id_map: dict[str, str] = {e.node_id: _canonical_id(e) for e in edges}
-
-    # Build GraphNode for each unique canonical id
+    # 3. GraphNode per unique canonical id (enrich metadata across raw ids).
     graph_nodes: dict[str, GraphNode] = {}
-    for edge in edges:
-        cid = id_map[edge.node_id]
-        if cid in graph_nodes:
-            continue
-        lang_name, coords, era = _resolve_metadata(edge)
-        graph_nodes[cid] = GraphNode(
-            id=cid,
-            lemma=edge.lemma,
-            language=lang_name,
-            language_qid=edge.lang_qid,
-            lang_code=edge.lang_code,
-            coordinates=coords,
-            era=era,
-            source=edge.source,
-        )
+    for nid, f in universe.items():
+        cid = id_map[nid]
+        existing = graph_nodes.get(cid)
+        if existing is None:
+            lang_name, coords, era = _resolve_metadata(f["lang_code"], f["lang_qid"])
+            graph_nodes[cid] = GraphNode(
+                id=cid, lemma=f["lemma"], language=lang_name,
+                language_qid=f["lang_qid"], lang_code=f["lang_code"],
+                coordinates=coords, era=era,
+                source=f["source"] or default_source,
+                ipa=f["ipa"], transliteration=f["transliteration"],
+                gloss=f["gloss"], confidence=f["confidence"],
+            )
+        else:
+            existing.ipa = existing.ipa or f["ipa"]
+            existing.transliteration = existing.transliteration or f["transliteration"]
+            existing.gloss = existing.gloss or f["gloss"]
 
-    # Build GraphEdge list (source → target = child → parent)
+    # 4. GraphEdge list (source → target = child → parent).
     graph_edges: list[GraphEdge] = []
     seen_edge_pairs: set[tuple[str, str]] = set()
     for edge in edges:
         if edge.parent_id is None:
             continue
-        src_cid = id_map[edge.node_id]
+        src_cid = id_map.get(edge.node_id)
         tgt_cid = id_map.get(edge.parent_id)
-        if tgt_cid is None:
-            continue
-        if src_cid == tgt_cid:
+        if src_cid is None or tgt_cid is None or src_cid == tgt_cid:
             continue
         pair = (src_cid, tgt_cid)
         if pair in seen_edge_pairs:
@@ -162,9 +222,26 @@ def build_graph(result: RawEtymologyResult, word: str = "") -> GraphResponse:
             target_id=tgt_cid,
             relation=edge.relation,
             citation=edge.citation,
+            source=edge.source,
         ))
 
-    # Root ids = canonical ids that are not a source_id of any edge (no parent)
+    # 5. Remap n-ary derivation events onto canonical ids.
+    graph_events: list[DerivationEvent] = []
+    for ev in result.events:
+        rid = id_map.get(ev.result_id)
+        if rid is None:
+            continue
+        comps = [
+            DerivationComponent(node_id=id_map[c.node_id], role=c.role, order=c.order)
+            for c in ev.components if c.node_id in id_map
+        ]
+        if comps:
+            graph_events.append(DerivationEvent(
+                result_id=rid, components=comps, relation=ev.relation,
+                source=ev.source, confidence=ev.confidence, citation=ev.citation,
+            ))
+
+    # Root ids = canonical ids that are not a source_id of any edge (no parent).
     child_set = {ge.source_id for ge in graph_edges}
     root_ids = [cid for cid in graph_nodes if cid not in child_set]
 
@@ -174,6 +251,7 @@ def build_graph(result: RawEtymologyResult, word: str = "") -> GraphResponse:
         edges=graph_edges,
         root_ids=root_ids,
         node_count=len(graph_nodes),
+        events=graph_events,
         diagnostics=diagnostics,
     )
 

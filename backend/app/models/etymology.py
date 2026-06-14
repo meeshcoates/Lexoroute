@@ -5,7 +5,10 @@ from pydantic import BaseModel
 class RawEtymologyEdge(BaseModel):
     node_id: str
     lemma: str
-    lang_qid: str
+    # Optional/derived: unknown or reconstructed-only language codes (e.g. `zxx`,
+    # or a code with no Wikidata entity) have no QID. The node is still emitted
+    # with its `lang_code`; we never bridge across it or drop it (roadmap Phase 3).
+    lang_qid: str | None = None
     parent_id: str | None
     source: str
     lang_code: str | None = None
@@ -19,6 +22,17 @@ class RawNode(BaseModel):
     lemma: str
     lang_qid: str | None = None
     lang_code: str | None = None
+    source_entry_id: str | None = None
+    # Phase 3: provenance-backed reconstructed/template-only forms are legitimate
+    # nodes. `kind` classifies them; reconstructed/template_only carry lower
+    # confidence but are NEVER dropped.
+    kind: str = "normal"  # "normal" | "reconstructed" | "template_only" | "unknown"
+    confidence: float = 1.0
+    citation: str | None = None
+    # Phase 3: lexical metadata captured from Wiktextract (sounds / tr=).
+    ipa: str | None = None
+    transliteration: str | None = None
+    gloss: str | None = None
 
 
 class DerivationComponent(BaseModel):
@@ -30,6 +44,10 @@ class DerivationComponent(BaseModel):
 class DerivationEvent(BaseModel):
     result_id: str
     components: list[DerivationComponent]
+    relation: str = "compound"  # "compound" | "affix" | "blend"
+    source: str | None = None
+    confidence: float = 1.0
+    citation: str | None = None
 
 
 class RawEtymologyResult(BaseModel):
@@ -48,6 +66,11 @@ class GraphNode(BaseModel):
     coordinates: tuple[float, float] | None = None
     era: int | None = None
     source: str
+    # Phase 3: lexical metadata (populated by the Wiktextract source).
+    ipa: str | None = None
+    transliteration: str | None = None
+    gloss: str | None = None
+    confidence: float = 1.0
 
 
 class GraphEdge(BaseModel):
@@ -55,6 +78,8 @@ class GraphEdge(BaseModel):
     target_id: str
     relation: str = "inherited"
     citation: str | None = None
+    source: str | None = None
+    confidence: float = 1.0
 
 
 class GraphResponse(BaseModel):
@@ -63,6 +88,11 @@ class GraphResponse(BaseModel):
     edges: list[GraphEdge]
     root_ids: list[str]
     node_count: int
+    # Phase 3: n-ary derivation events (compound/affix/blend). The same
+    # information is ALSO emitted as pairwise `relation=compound` edges so the
+    # existing edge-based renderer shows components; the structured events here
+    # feed the Phase-5 n-ary event UI.
+    events: list[DerivationEvent] = []
     diagnostics: list[str] = []
 
 

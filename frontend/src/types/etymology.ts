@@ -8,6 +8,10 @@ export interface EtymologyNode {
   source: string
   children: EtymologyNode[]
   historical_note?: string
+  // Phase 3: lexical metadata carried through from the v2 graph (Wiktextract).
+  ipa?: string | null
+  transliteration?: string | null
+  gloss?: string | null
 }
 
 export interface EtymologyResponse {
@@ -51,6 +55,11 @@ export interface GraphNode {
   coordinates: [number, number] | null
   era: number | null
   source: string
+  // Phase 3: lexical metadata (populated by the Wiktextract source).
+  ipa: string | null
+  transliteration: string | null
+  gloss: string | null
+  confidence: number
 }
 
 export interface GraphEdge {
@@ -58,6 +67,8 @@ export interface GraphEdge {
   target_id: string
   relation: string
   citation: string | null
+  source?: string | null
+  confidence?: number
 }
 
 export interface GraphResponse {

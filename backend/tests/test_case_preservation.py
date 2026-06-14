@@ -122,23 +122,20 @@ async def test_enable_expansion_gate_blocks_atlas_expansion(monkeypatch):
     assert expansion_called == [], "expand_word must not be called when enable_expansion=False"
 
 
-async def test_record_search_fires_even_when_expansion_disabled(monkeypatch):
-    """record_search must be called even when enable_expansion=False.
+async def test_v1_records_recent_search_via_v2(monkeypatch):
+    """The v1 /api/etymology endpoint records the search on the mode-keyed v2
+    Query node (record_search_v2).
 
-    Previously record_search was nested inside the enable_expansion block, so
-    disabling expansion also silently broke /recent. The fix moves record_search
-    to its own if-cache block.
+    Phase 3 retired the legacy tree cache (get / store / record_search), whose
+    mode-less Query writes violated the query_unique_v2 NODE KEY and silently
+    failed. /recent must keep updating via the schema-consistent v2 record.
     """
-    from app.config import Settings
     from fastapi.testclient import TestClient
     from app.main import app
-
-    import app.routers.etymology as ety_router
-    monkeypatch.setattr(ety_router, "settings", Settings(enable_expansion=False))
+    from app.models.etymology import EtymologyNode, EtymologyResponse
 
     recorded: list[tuple] = []
 
-    from app.models.etymology import EtymologyNode, EtymologyResponse
     _fake_result = EtymologyResponse(
         word="salt",
         root=EtymologyNode(
@@ -153,18 +150,14 @@ async def test_record_search_fires_even_when_expansion_disabled(monkeypatch):
         node_count=1,
     )
 
+    async def _mock_get_etymology(word, lang_code, source):
+        return _fake_result
+
+    monkeypatch.setattr("app.routers.etymology.get_etymology", _mock_get_etymology)
+
     class _FakeCache:
-        async def get(self, *a, **kw):
-            # Return a cache hit so the router reaches the record_search block
-            return _fake_result
-
-        async def store(self, *a, **kw):
-            pass
-
-        async def should_expand(self, *a, **kw):
-            return False
-
-        async def record_search(self, word, lang, source):
+        # The legacy get/store/record_search are gone; only record_search_v2 fires.
+        async def record_search_v2(self, word, lang, source, mode="etymology"):
             recorded.append((word, lang, source))
 
     monkeypatch.setattr(
@@ -175,8 +168,8 @@ async def test_record_search_fires_even_when_expansion_disabled(monkeypatch):
     client = TestClient(app, raise_server_exceptions=False)
     resp = client.get("/api/etymology", params={"word": "salt", "lang": "en", "source": "combined"})
     assert resp.status_code == 200
-    assert recorded, "record_search must fire even when enable_expansion=False"
-    assert recorded[0][0] == "salt"
+    assert recorded == [("salt", "en", "combined")], \
+        "v1 must record the search via record_search_v2"
 
 
 async def test_v2_records_recent_search(monkeypatch):
@@ -201,8 +194,18 @@ async def test_v2_records_recent_search(monkeypatch):
         ])
 
     class _FakeCache:
-        async def record_search(self, word, lang, source):
+        # Phase 2: v2 uses store_graph and record_search_v2 (not store/record_search).
+        async def get_graph(self, *a, **kw):
+            return None  # cache miss → fall through to the source fetch
+
+        async def store_graph(self, *a, **kw):
+            pass
+
+        async def record_search_v2(self, word, lang, source, mode="etymology"):
             recorded.append((word, lang, source))
+
+        async def should_expand(self, *a, **kw):
+            return False
 
     monkeypatch.setattr(
         "app.services.sources.combined.CombinedSource.fetch_edges",
@@ -218,6 +221,62 @@ async def test_v2_records_recent_search(monkeypatch):
 
     assert resp.status_code == 200
     assert recorded == [("Salz", "en", "combined")]
+
+
+async def test_v2_records_recent_search_on_cache_hit(monkeypatch):
+    """A v2 cache HIT must still record the recent search and must NOT re-fetch.
+
+    Regression: the cache-hit path returned the cached graph before calling
+    record_search_v2, so repeated searches stopped updating /recent.
+    """
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.models.etymology import GraphNode, GraphResponse
+
+    recorded: list[tuple[str, str, str]] = []
+    fetch_calls: list[str] = []
+
+    async def _mock_fetch_edges(self, word: str, lang_code: str):
+        fetch_calls.append(word)
+        raise AssertionError("source must not be fetched on a cache hit")
+
+    cached_graph = GraphResponse(
+        word="Salz",
+        nodes=[GraphNode(id="n1", lemma="Salz", language="German", source="test")],
+        edges=[],
+        root_ids=["n1"],
+        node_count=1,
+    )
+
+    class _FakeCache:
+        async def get_graph(self, *a, **kw):
+            return cached_graph  # cache hit
+
+        async def store_graph(self, *a, **kw):
+            raise AssertionError("store_graph must not run on a cache hit")
+
+        async def record_search_v2(self, word, lang, source, mode="etymology"):
+            recorded.append((word, lang, source))
+
+        async def should_expand(self, *a, **kw):
+            return False
+
+    monkeypatch.setattr(
+        "app.services.sources.combined.CombinedSource.fetch_edges",
+        _mock_fetch_edges,
+    )
+    monkeypatch.setattr(
+        "app.routers.etymology.get_graph_cache",
+        lambda _req: _FakeCache(),
+    )
+
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.get("/api/etymology/v2", params={"word": "Salz", "lang": "en", "source": "combined"})
+
+    assert resp.status_code == 200
+    assert resp.json()["word"] == "Salz"
+    assert fetch_calls == [], "source must not be fetched when the snapshot is cached"
+    assert recorded == [("Salz", "en", "combined")], "cache hit must still record the search"
 
 
 async def test_router_passes_word_with_original_case(monkeypatch):

@@ -4,6 +4,7 @@ const DATA_SOURCES: { id: SourceId; label: string }[] = [
   { id: 'combined', label: 'Combined' },
   { id: 'wikidata', label: 'Wikidata' },
   { id: 'wiktionary', label: 'Wiktionary' },
+  { id: 'wiktextract', label: 'Wiktextract' },
 ]
 
 interface Props {

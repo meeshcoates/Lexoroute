@@ -8,6 +8,7 @@ import { ExpansionStatus } from './components/ExpansionStatus'
 import { RecentSearches } from './components/RecentSearches'
 import { useEtymology, useEtymologyV2 } from './hooks/useEtymology'
 import { useEtymologyFamily } from './hooks/useEtymologyFamily'
+import { COGNATE_FAMILY_ENABLED } from './features'
 import type { SourceId } from './api/etymology'
 import { DEFAULT_LANGUAGE, type LanguageCode } from './languages'
 import type { EtymologyNode, EtymologyResponse, GraphNode, GraphResponse } from './types/etymology'
@@ -135,13 +136,15 @@ function EtymologyApp() {
         </div>
       )}
 
-      {/* Language expansion progress */}
-      <ExpansionStatus
-        source={source}
-        hasData={source !== 'llm' && !!data}
-        isSearching={isSearchingLangs}
-        familyEntries={familyEntries}
-      />
+      {/* Language expansion progress — Cognate Family is disabled until Phase 4 */}
+      {COGNATE_FAMILY_ENABLED && (
+        <ExpansionStatus
+          source={source}
+          hasData={source !== 'llm' && !!data}
+          isSearching={isSearchingLangs}
+          familyEntries={familyEntries}
+        />
+      )}
 
       {/* Map area */}
       <div className="flex-1 min-h-0 relative">
@@ -179,6 +182,9 @@ function graphNodeToEtymologyNode(node: GraphNode): EtymologyNode {
     era: node.era,
     source: node.source,
     children: [],
+    ipa: node.ipa,
+    transliteration: node.transliteration,
+    gloss: node.gloss,
   }
 }
 

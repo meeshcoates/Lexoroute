@@ -13,3 +13,9 @@ wheels/
 .env
 .env.*
 !.env.example
+
+# Phase 3 — Wiktextract local index + raw dumps (read-only sidecars, never committed)
+# Approx on-disk size: tens of MB for the configured languages; raw dump ~2.6 GB gz.
+data/*.sqlite
+data/*.jsonl
+data/*.jsonl.gz

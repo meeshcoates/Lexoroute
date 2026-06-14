@@ -1,7 +1,7 @@
 import type { EtymologyResponse, FamilyResponse, GraphResponse, RecentSearchesResponse } from '../types/etymology'
 import { DEFAULT_LANGUAGE, type LanguageCode } from '../languages'
 
-export type SourceId = 'combined' | 'wikidata' | 'wiktionary' | 'llm'
+export type SourceId = 'combined' | 'wikidata' | 'wiktionary' | 'wiktextract' | 'llm'
 
 export async function fetchEtymology(
   word: string,
