@@ -14,6 +14,7 @@ from app.models.etymology import (
     RecentSearchesResponse,
     SensesResponse,
 )
+from app.services.atlas import build_atlas
 from app.services.etymology_service import get_etymology
 from app.services import graph_builder
 from app.services.graph_cache import get_graph_cache
@@ -226,22 +227,20 @@ async def etymology_family(
     lang: str = Query(default="en", min_length=2, max_length=10),
     source: str = Query(default="combined", pattern="^(combined|wikidata|wiktionary|wiktextract)$"),
 ) -> FamilyResponse:
-    cache = get_graph_cache(request)
-    if not cache:
-        raise HTTPException(status_code=503, detail="Graph cache not configured")
+    # Phase 4: the Translation Atlas is computed on the fly (translate → trace
+    # each language), not read from the legacy ConceptGroup cache. Returns 200
+    # with a (possibly empty) atlas; never 404, so the frontend doesn't retry.
+    translator = _get_translator(request)
+    if translator is None:
+        raise HTTPException(status_code=503, detail="Translation engine not configured")
 
+    src = _SOURCES[source]
+    target_langs = settings.expand_langs[: settings.atlas_max_langs]
     try:
-        # Phase 2: gate on schema_version — stale v1 family data is never served.
-        # Returns None until v2 family snapshots exist (expansion re-enabled Phase 4).
-        result = await cache.get_family_v2(word.strip(), lang, source)
-    except Exception:
-        log.warning("family cache read failed", exc_info=True)
-        raise HTTPException(status_code=500, detail="Cache read error")
-
-    if result is None:
-        raise HTTPException(status_code=404, detail="No family found")
-
-    return result
+        return await build_atlas(word.strip(), lang, src, translator, target_langs)
+    except Exception as exc:
+        log.warning("atlas build failed", exc_info=True)
+        raise HTTPException(status_code=502, detail=f"Atlas error: {exc}") from exc
 
 
 @router.get("/senses", response_model=SensesResponse)

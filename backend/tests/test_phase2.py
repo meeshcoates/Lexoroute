@@ -3,7 +3,7 @@
 Tests here run without a live Neo4j instance. They verify:
   - GRAPH_SCHEMA_VERSION is correctly set to 2 (Phase-3 persistence bump)
   - Settings fields are present with correct defaults
-  - Family endpoint returns 404 when cache is absent
+  - Family endpoint serves the on-the-fly atlas (200), 503 without a translator
   - V2 endpoint still serves data when cache is unavailable
   - shares_ancestry returns False when bypass_legacy_cache is True
   - store_graph/get_graph interfaces match GraphResponse shape
@@ -135,22 +135,48 @@ async def test_get_family_v2_returns_none():
     assert result is None
 
 
-def test_family_endpoint_404_when_no_v2_family(monkeypatch):
-    """The /api/etymology/family route returns 404 when get_family_v2 yields None."""
+def test_family_endpoint_serves_atlas(monkeypatch):
+    """Phase 4: /api/etymology/family computes the Translation Atlas on the fly
+    (200 with entries), no longer reading the legacy ConceptGroup cache."""
     from fastapi.testclient import TestClient
     from app.main import app
+    from app.models.etymology import EtymologyNode, EtymologyResponse, FamilyEntry, FamilyResponse
+    import app.routers.etymology as ety
 
-    class _FakeCache:
-        async def get_family_v2(self, *a, **kw):
-            return None
+    async def _fake_atlas(word, lang, src, translator, target_langs):
+        return FamilyResponse(
+            entries=[FamilyEntry(
+                lang="de", is_primary=False,
+                data=EtymologyResponse(
+                    word="Salz",
+                    root=EtymologyNode(
+                        id="n", lemma="Salz", language="German", language_qid="Q188",
+                        coordinates=None, era=None, source="test",
+                    ),
+                    node_count=1,
+                ),
+            )],
+            status="done",
+        )
 
-    monkeypatch.setattr(
-        "app.routers.etymology.get_graph_cache",
-        lambda _req: _FakeCache(),
-    )
+    monkeypatch.setattr(ety, "_get_translator", lambda _req: object())
+    monkeypatch.setattr(ety, "build_atlas", _fake_atlas)
     client = TestClient(app, raise_server_exceptions=False)
     resp = client.get("/api/etymology/family", params={"word": "salt", "lang": "en", "source": "combined"})
-    assert resp.status_code == 404
+    assert resp.status_code == 200
+    assert resp.json()["entries"][0]["lang"] == "de"
+
+
+def test_family_endpoint_503_without_translator(monkeypatch):
+    """No translation engine configured → 503 (atlas needs translations)."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+    import app.routers.etymology as ety
+
+    monkeypatch.setattr(ety, "_get_translator", lambda _req: None)
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.get("/api/etymology/family", params={"word": "salt", "lang": "en", "source": "combined"})
+    assert resp.status_code == 503
 
 
 # ---------------------------------------------------------------------------

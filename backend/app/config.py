@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     # Bound the recursive ancestry walk so a cyclic/self-referential entry can't
     # loop forever.
     wiktextract_max_depth: int = 16
+    # Translation Atlas (Phase 4): computed on the fly per request, so cap how
+    # many languages are traced to keep latency and Wikidata load bounded. Uses
+    # the first N of expand_langs.
+    atlas_max_langs: int = 16
     # Atlas mode: show the word in every language with its own origin tree, not
     # just genetic cognates — so non-IE languages are intentionally included.
     # Regionally diverse: Europe, Middle East, South Asia, Africa, East Asia.
