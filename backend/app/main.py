@@ -16,6 +16,7 @@ from app.config import settings
 from app.limiter import limiter
 from app.routers.etymology import router as etymology_router
 from app.routers.stories import router as stories_router
+from app.routers.tts import router as tts_router
 
 
 @asynccontextmanager
@@ -64,6 +65,7 @@ app.add_middleware(
 
 app.include_router(etymology_router)
 app.include_router(stories_router)
+app.include_router(tts_router)
 
 
 @app.get("/healthz")

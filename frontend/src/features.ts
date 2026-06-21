@@ -10,6 +10,5 @@
 // mode (strict cognates vs loan families) is still a separate, deferred refinement.
 export const COGNATE_FAMILY_ENABLED = true
 
-// Phase 5: story narrator.
-// BYO-tier model options surfaced in UserPage — must match backend STORY_MODELS config.
-export const STORY_MODELS = ['gpt-4o-mini', 'gpt-4o', 'o4-mini', 'o3']
+// Phase 5: story narrator. Model options are fetched from `/api/story-options`
+// so backend config is the single source of truth.

@@ -85,6 +85,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON stories TO app_authenticated;
 GRANT SELECT (id, word, lang, source, title, beats, prose, created_at)
     ON stories TO app_public;
 
+-- daily_usage schema migration: add 'kind' column if it doesn't exist yet.
+-- On a fresh DB, create_all() already has the column; on an existing DB this adds it.
+ALTER TABLE daily_usage
+    ADD COLUMN IF NOT EXISTS kind VARCHAR(20) NOT NULL DEFAULT 'story';
+
 -- daily_usage — authenticated owner only (INSERT + UPDATE + SELECT needed for atomic upsert)
 GRANT SELECT, INSERT, UPDATE ON daily_usage TO app_authenticated;
 
@@ -212,4 +217,4 @@ CREATE INDEX IF NOT EXISTS feedback_story_idx
     ON feedback (story_id);
 
 CREATE INDEX IF NOT EXISTS daily_usage_owner_day_idx
-    ON daily_usage (owner_id, day);
+    ON daily_usage (owner_id, day, kind);

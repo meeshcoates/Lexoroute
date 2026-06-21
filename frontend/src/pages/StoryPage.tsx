@@ -2,13 +2,11 @@ import { useParams, Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAccessToken } from '../auth/useAuth'
 import { fetchStory, type StoryOwner, type StoryPublic } from '../api/stories'
+import { StoryPlayer, type StoryBeat } from '../components/StoryPlayer'
+import { MarkdownText } from '../components/MarkdownText'
 
 function isOwnerStory(s: StoryOwner | StoryPublic): s is StoryOwner {
   return 'owner_id' in s
-}
-
-function textValue(value: unknown): string {
-  return typeof value === 'string' || typeof value === 'number' ? String(value) : ''
 }
 
 export function StoryPage() {
@@ -77,55 +75,15 @@ export function StoryPage() {
 
             {story.prose && (
               <div
-                className="rounded-xl p-6 mb-6 leading-relaxed text-sm"
+                className="rounded-xl p-6 mb-6 text-sm"
                 style={{ background: '#131e1c', border: '1px solid #2a3d39', color: '#c8e0da' }}
               >
-                {story.prose}
+                <MarkdownText text={story.prose} />
               </div>
             )}
 
-            {/* Beat list — cinematic player wired in Phase 3 */}
             {story.beats && story.beats.length > 0 && (
-              <div className="space-y-3">
-                <h2 className="text-sm font-medium" style={{ color: '#a0c8c0' }}>Etymology chain</h2>
-                {(story.beats as Array<Record<string, unknown>>).map((beat, i) => {
-                  const lemma = textValue(beat.lemma)
-                  const language = textValue(beat.language)
-                  const text = textValue(beat.text)
-                  const citation = textValue(beat.citation)
-                  const era = typeof beat.era === 'number' || typeof beat.era === 'string'
-                    ? Number(beat.era)
-                    : null
-
-                  return (
-                    <div
-                      key={i}
-                      className="rounded-lg px-4 py-3 text-sm"
-                      style={{ background: '#131e1c', border: '1px solid #2a3d39' }}
-                    >
-                      <div className="flex items-baseline gap-2 mb-1">
-                        <span className="font-medium" style={{ color: '#f1ece2' }}>
-                          {lemma}
-                        </span>
-                        <span className="text-xs" style={{ color: '#4a6e69' }}>
-                          {language}
-                          {era !== null && Number.isFinite(era)
-                            ? ` · ${era < 0 ? `${Math.abs(era)} BCE` : `${era} CE`}`
-                            : ''}
-                        </span>
-                      </div>
-                      {text && (
-                        <p style={{ color: '#7a9e98' }}>{text}</p>
-                      )}
-                      {citation && (
-                        <p className="mt-1 text-xs" style={{ color: '#3a5c58' }}>
-                          {citation}
-                        </p>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
+              <StoryPlayer beats={story.beats as StoryBeat[]} />
             )}
 
             {isOwnerStory(story) && (

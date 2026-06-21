@@ -78,6 +78,8 @@ class DailyUsage(Base):
 
     owner_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
+    # 'story' | 'tts' — separate counters with separate limits, both part of the free tier quota.
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True, default="story")
     used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 

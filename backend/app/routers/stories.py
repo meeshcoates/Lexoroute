@@ -20,12 +20,13 @@ from app.models.stories import (
     ProfileUpdate,
     StoryCreate,
     StoryListItem,
+    StoryOptionsResponse,
     StoryOwner,
     StoryPublic,
     StoryUpdate,
 )
 from app.services import graph_builder
-from app.services.db import authenticated_session, public_session
+from app.services.db import authenticated_session, public_session, reserve_daily_cap
 from app.services.sources.combined import CombinedSource
 from app.services.sources.wikidata import WikidataSource
 from app.services.sources.wiktextract import WiktextractSource
@@ -43,28 +44,12 @@ _STORY_SOURCES = {
     "wiktextract": WiktextractSource(),
 }
 
+_EFFORT_LEVELS = ("none", "low", "medium", "high", "xhigh")
+
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-async def _reserve_daily_cap(session, owner_id: uuid.UUID, limit: int) -> None:
-    """Atomic per-(owner, day) attempt reservation. Raises 429 if at limit."""
-    result = await session.execute(
-        text(
-            "INSERT INTO daily_usage(owner_id, day, used) VALUES(:u, current_date, 1) "
-            "ON CONFLICT (owner_id, day) DO UPDATE "
-            "SET used = daily_usage.used + 1 "
-            "WHERE daily_usage.used < :limit "
-            "RETURNING used"
-        ),
-        {"u": str(owner_id), "limit": limit},
-    )
-    if result.fetchone() is None:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Daily story limit ({limit}) reached. Try again tomorrow.",
-        )
 
 
 def _story_rate_limit_key(request: Request) -> str:
@@ -78,9 +63,49 @@ def _story_rate_limit_key(request: Request) -> str:
     return f"ip:{get_remote_address(request)}"
 
 
+def _validated_pref_model(value: str | None) -> str | None:
+    if value in (None, ""):
+        return None
+    if value not in settings.story_models:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Model is not available for story generation",
+        )
+    return value
+
+
+def _validated_pref_effort(value: str | None) -> str | None:
+    if value in (None, ""):
+        return None
+    if value not in _EFFORT_LEVELS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Reasoning effort must be none, low, medium, high, or xhigh",
+        )
+    return value
+
+
+def _resolve_generation_options(tier: str, profile: Profile | None) -> tuple[str, str | None]:
+    if tier == "free":
+        return settings.story_model_free, "low"
+
+    pref_model = _validated_pref_model(profile.pref_model if profile else None)
+    pref_effort = _validated_pref_effort(profile.pref_effort if profile else None)
+    return pref_model or settings.story_model_free, pref_effort or "medium"
+
+
 # ---------------------------------------------------------------------------
 # Profile
 # ---------------------------------------------------------------------------
+
+@router.get("/story-options", response_model=StoryOptionsResponse)
+async def get_story_options() -> StoryOptionsResponse:
+    return StoryOptionsResponse(
+        story_model_free=settings.story_model_free,
+        story_models=settings.story_models,
+        effort_levels=list(_EFFORT_LEVELS),
+    )
+
 
 @router.get("/profile/me", response_model=ProfileResponse)
 async def get_my_profile(
@@ -105,12 +130,13 @@ async def update_my_profile(
         if row is None:
             row = Profile(user_id=uuid.UUID(user.user_id))
             session.add(row)
-        if body.display_name is not None:
+        fields = body.model_fields_set
+        if "display_name" in fields:
             row.display_name = body.display_name
-        if body.pref_model is not None:
-            row.pref_model = body.pref_model
-        if body.pref_effort is not None:
-            row.pref_effort = body.pref_effort
+        if "pref_model" in fields:
+            row.pref_model = _validated_pref_model(body.pref_model)
+        if "pref_effort" in fields:
+            row.pref_effort = _validated_pref_effort(body.pref_effort)
         await session.flush()
         return ProfileResponse.model_validate(row)
 
@@ -184,18 +210,14 @@ async def create_story(
                 detail="Story generation not available (server key not configured)",
             )
         api_key: str = settings.openai_api_key
-        model = settings.story_model_free
-        effort: str | None = None
+        model, effort = _resolve_generation_options(tier, None)
     else:
         api_key = x_openai_key  # type: ignore[assignment]
         # Resolve model from profile; validate against server allow-list at call time
         # so a free user can't set an expensive model and spend our key.
         async with authenticated_session(user.user_id, claims_json(user)) as _s:
             profile = await _s.get(Profile, uid)
-        pref_model = profile.pref_model if profile else None
-        pref_effort = profile.pref_effort if profile else None
-        model = pref_model if (pref_model and pref_model in settings.story_models) else settings.story_model_free
-        effort = pref_effort
+        model, effort = _resolve_generation_options(tier, profile)
 
     # --- Fetch v2 graph (before touching the daily cap) ---
     src = _STORY_SOURCES[body.source]
@@ -223,7 +245,7 @@ async def create_story(
     # --- Reserve daily cap (free only) — atomic, before any model call ---
     if tier == "free":
         async with authenticated_session(user.user_id, claims_json(user)) as _s:
-            await _reserve_daily_cap(_s, uid, settings.free_story_daily_limit)
+            await reserve_daily_cap(_s, uid, settings.free_story_daily_limit, kind="story")
 
     # --- Moderate tone_note before generation (BYO only) ---
     if body.tone_note:
@@ -372,6 +394,9 @@ async def update_story(
         if new_moderation_status is not None:
             row.moderation_status = new_moderation_status
         await session.flush()
+        # `updated_at` is database-generated on UPDATE; refresh before Pydantic
+        # serialization so async SQLAlchemy does not try a lazy load later.
+        await session.refresh(row)
         return StoryOwner.model_validate(row)
 
 

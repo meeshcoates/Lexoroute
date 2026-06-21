@@ -24,6 +24,7 @@ export interface StoryListItem {
   word: string
   lang: string
   source: string
+  tier: string
   title: string | null
   is_public: boolean
   moderation_status: string
@@ -119,8 +120,23 @@ export async function updateStoryVisibility(
     headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
     body: JSON.stringify({ is_public: isPublic }),
   })
-  if (res.status === 409) throw new Error('Story must be approved before it can be published.')
+  if (res.status === 400 || res.status === 409 || res.status === 422) {
+    const detail = await res.json().then((d) => d.detail).catch(() => 'Story update failed')
+    throw new Error(typeof detail === 'string' ? detail : 'Story update failed')
+  }
   if (!res.ok) throw new Error(`Story update error: ${res.status}`)
+  return res.json()
+}
+
+export interface StoryOptionsResponse {
+  story_model_free: string
+  story_models: string[]
+  effort_levels: string[]
+}
+
+export async function fetchStoryOptions(): Promise<StoryOptionsResponse> {
+  const res = await fetch('/api/story-options')
+  if (!res.ok) throw new Error(`Story options error: ${res.status}`)
   return res.json()
 }
 
@@ -140,7 +156,7 @@ export async function fetchMyProfile(token: string): Promise<ProfileResponse> {
 
 export async function updateMyProfile(
   token: string,
-  data: { display_name?: string; pref_model?: string; pref_effort?: string },
+  data: { display_name?: string | null; pref_model?: string | null; pref_effort?: string | null },
 ): Promise<ProfileResponse> {
   const res = await fetch('/api/profile/me', {
     method: 'PATCH',

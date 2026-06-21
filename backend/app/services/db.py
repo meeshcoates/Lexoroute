@@ -166,3 +166,40 @@ async def raw_connection() -> AsyncGenerator[AsyncConnection, None]:
         raise RuntimeError("DB not initialised")
     async with _engine.connect() as conn:
         yield conn
+
+
+# ---------------------------------------------------------------------------
+# Shared daily cap helper
+# ---------------------------------------------------------------------------
+
+async def reserve_daily_cap(
+    session,
+    owner_id,
+    limit: int,
+    *,
+    kind: str = "story",
+) -> None:
+    """Atomically increment (owner_id, day, kind) usage and raise 429 if at limit.
+
+    *kind* separates story-generation quota from TTS quota — both are part of
+    the free tier's daily allowance but tracked independently so they can have
+    different limits.  The same atomic upsert pattern is used for both.
+    """
+    from fastapi import HTTPException, status
+
+    result = await session.execute(
+        text(
+            "INSERT INTO daily_usage(owner_id, day, kind, used) "
+            "VALUES(:u, current_date, :kind, 1) "
+            "ON CONFLICT (owner_id, day, kind) DO UPDATE "
+            "SET used = daily_usage.used + 1 "
+            "WHERE daily_usage.used < :limit "
+            "RETURNING used"
+        ),
+        {"u": str(owner_id), "kind": kind, "limit": limit},
+    )
+    if result.fetchone() is None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Daily {kind} limit ({limit}) reached. Try again tomorrow.",
+        )

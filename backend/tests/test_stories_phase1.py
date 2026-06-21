@@ -45,16 +45,53 @@ def _story(
     )
 
 
+def test_generation_options_force_free_model_and_low_effort(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stories.settings, "story_model_free", "cheap-model")
+    monkeypatch.setattr(stories.settings, "story_models", ["cheap-model", "expensive-model"])
+    profile = type("ProfileStub", (), {"pref_model": "expensive-model", "pref_effort": "high"})()
+
+    model, effort = stories._resolve_generation_options("free", profile)
+
+    assert model == "cheap-model"
+    assert effort == "low"
+
+
+def test_generation_options_allow_byo_profile_when_allowlisted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stories.settings, "story_model_free", "cheap-model")
+    monkeypatch.setattr(stories.settings, "story_models", ["cheap-model", "expensive-model"])
+    profile = type("ProfileStub", (), {"pref_model": "expensive-model", "pref_effort": "high"})()
+
+    model, effort = stories._resolve_generation_options("byo", profile)
+
+    assert model == "expensive-model"
+    assert effort == "high"
+
+
+def test_generation_options_reject_byo_model_outside_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stories.settings, "story_model_free", "cheap-model")
+    monkeypatch.setattr(stories.settings, "story_models", ["cheap-model"])
+    profile = type("ProfileStub", (), {"pref_model": "not-allowed", "pref_effort": "medium"})()
+
+    with pytest.raises(HTTPException) as exc:
+        stories._resolve_generation_options("byo", profile)
+
+    assert exc.value.status_code == 400
+
+
 class FakeSession:
     def __init__(self, row: Story | None):
         self.row = row
         self.flushed = False
+        self.refreshed = False
 
     async def get(self, _model, _story_id):
         return self.row
 
     async def flush(self):
         self.flushed = True
+
+    async def refresh(self, _row):
+        self.refreshed = True
 
 
 def _patch_session(monkeypatch: pytest.MonkeyPatch, session: FakeSession) -> None:
@@ -83,6 +120,7 @@ async def test_update_story_publishes_approved_owner_story(monkeypatch: pytest.M
     assert row.is_public is True
     assert row.moderation_status == "approved"
     assert session.flushed is True
+    assert session.refreshed is True
 
 
 @pytest.mark.asyncio

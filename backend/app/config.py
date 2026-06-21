@@ -95,9 +95,28 @@ class Settings(BaseSettings):
     # Migration role (owner) — DDL, session mode (port 5432).
     migration_database_url: str | None = None
 
+    # ------------------------------------------------------------------
+    # TTS (text-to-speech for cinematic story playback)
+    # ------------------------------------------------------------------
+    # Provider identifier — must match a branch in services/tts/__init__.py.
+    # Supported now: "openai". Future: "elevenlabs", "azure", "cartesia".
+    tts_provider: str = "openai"
+    # OpenAI speech generation model. gpt-4o-mini-tts is the current default;
+    # tts-1 and tts-1-hd remain available as lower-control legacy choices.
+    tts_model: str = "gpt-4o-mini-tts"
+    # Voice — OpenAI speech voices include alloy, ash, ballad, coral, echo,
+    # fable, nova, onyx, sage, shimmer, and verse.
+    tts_voice: str = "nova"
+    # Hard cap on input characters per request (prevents abuse / runaway cost).
+    # Long enough for a richer beat narration without clipping mid-sentence.
+    tts_max_chars: int = 900
+
     story_model_free: str = "gpt-5.4-mini"
-    story_models: list[str] = ["gpt-5.4-mini", "gpt-4o-mini", "gpt-4o", "o4-mini", "o3"]
+    story_models: list[str] = ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano"]
     free_story_daily_limit: int = 3
+    # TTS beats per day for free-tier users (separate counter from stories).
+    # ~5–10 beats per story, so 30 ≈ 3–6 story playbacks per day.
+    tts_free_daily_limit: int = 30
     story_max_output_tokens: int = 4096
     story_max_payload_nodes: int = 30
     moderation_enabled: bool = True

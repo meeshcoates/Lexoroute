@@ -6,11 +6,11 @@ import {
   deleteStory,
   fetchMyProfile,
   fetchMyStories,
+  fetchStoryOptions,
   updateStoryVisibility,
   updateMyProfile,
   type StoryListItem,
 } from '../api/stories'
-import { STORY_MODELS } from '../features'
 
 function BYOKeyField() {
   const { byo_key, setByoKey } = useAuth()
@@ -126,6 +126,8 @@ function StoryRow({
     }
   }
 
+  const isPowerStory = story.tier === 'byo'
+
   return (
     <div
       className="py-3 px-4 rounded-lg"
@@ -158,19 +160,16 @@ function StoryRow({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <button
-            onClick={handleVisibilityToggle}
-            disabled={!story.is_public && story.moderation_status !== 'approved'}
-            className="text-xs px-3 py-1.5 rounded-lg transition-opacity hover:opacity-80 disabled:opacity-40"
-            title={
-              !story.is_public && story.moderation_status !== 'approved'
-                ? 'Story must be approved before it can be published.'
-                : undefined
-            }
-            style={{ background: '#1e2e2c', color: '#3baf95', border: '1px solid #2a3d39' }}
-          >
-            {story.is_public ? 'Unpublish' : 'Publish'}
-          </button>
+          {isPowerStory && (
+            <button
+              onClick={handleVisibilityToggle}
+              className="text-xs px-3 py-1.5 rounded-lg transition-opacity hover:opacity-80"
+              title={story.is_public ? 'Make this story private' : 'Publish after moderation'}
+              style={{ background: '#1e2e2c', color: '#3baf95', border: '1px solid #2a3d39' }}
+            >
+              {story.is_public ? 'Unpublish' : 'Publish'}
+            </button>
+          )}
           <button
             onClick={handleDelete}
             className="text-xs px-3 py-1.5 rounded-lg transition-opacity hover:opacity-80"
@@ -214,11 +213,33 @@ export function UserPage() {
     enabled: !!token,
   })
 
+  const { data: storyOptions } = useQuery({
+    queryKey: ['story-options'],
+    queryFn: fetchStoryOptions,
+  })
+
   const updateProfile = useMutation({
-    mutationFn: (data: { display_name?: string; pref_model?: string; pref_effort?: string }) =>
+    mutationFn: (data: { display_name?: string | null; pref_model?: string | null; pref_effort?: string | null }) =>
       updateMyProfile(token!, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['profile'] }),
   })
+
+  function effortLabel(effort: string): string {
+    switch (effort) {
+      case 'none':
+        return 'None (fastest)'
+      case 'low':
+        return 'Low (fast, cheap)'
+      case 'medium':
+        return 'Medium'
+      case 'high':
+        return 'High (thorough)'
+      case 'xhigh':
+        return 'Extra high'
+      default:
+        return effort
+    }
+  }
 
   const [displayName, setDisplayName] = useState('')
   const [prefModel, setPrefModel] = useState('')
@@ -303,7 +324,7 @@ export function UserPage() {
                   style={{ background: '#0d1211', border: '1px solid #2a3d39', color: '#f1ece2' }}
                 >
                   <option value="">Default</option>
-                  {STORY_MODELS.map((m) => (
+                  {(storyOptions?.story_models ?? []).map((m) => (
                     <option key={m} value={m}>{m}</option>
                   ))}
                 </select>
@@ -319,9 +340,11 @@ export function UserPage() {
                   className="w-full px-3 py-2 rounded-lg text-sm outline-none"
                   style={{ background: '#0d1211', border: '1px solid #2a3d39', color: '#f1ece2' }}
                 >
-                  <option value="low">Low (fast, cheap)</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High (thorough)</option>
+                  {(storyOptions?.effort_levels ?? ['none', 'low', 'medium', 'high', 'xhigh']).map((effort) => (
+                    <option key={effort} value={effort}>
+                      {effortLabel(effort)}
+                    </option>
+                  ))}
                 </select>
               </div>
             </>
@@ -330,9 +353,9 @@ export function UserPage() {
           <button
             onClick={() =>
               updateProfile.mutate({
-                display_name: displayName || undefined,
-                pref_model: prefModel || undefined,
-                pref_effort: prefEffort || undefined,
+                display_name: displayName || null,
+                pref_model: prefModel || null,
+                pref_effort: prefEffort || null,
               })
             }
             disabled={updateProfile.isPending}

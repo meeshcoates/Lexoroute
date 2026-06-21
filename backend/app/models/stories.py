@@ -25,6 +25,12 @@ class ProfileUpdate(BaseModel):
     pref_effort: str | None = Field(default=None, max_length=20)
 
 
+class StoryOptionsResponse(BaseModel):
+    story_model_free: str
+    story_models: list[str]
+    effort_levels: list[str]
+
+
 # ---------------------------------------------------------------------------
 # Stories
 # ---------------------------------------------------------------------------
@@ -59,6 +65,7 @@ class StoryListItem(BaseModel):
     word: str
     lang: str
     source: str
+    tier: str
     title: str | None
     is_public: bool
     moderation_status: str
