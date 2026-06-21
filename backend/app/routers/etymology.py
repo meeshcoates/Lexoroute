@@ -39,11 +39,6 @@ _SOURCES: dict[str, EtymologySource] = {
     "wiktextract": _wiktextract,
 }
 
-_llm_source = None
-if settings.openai_api_key:
-    from app.services.sources.llm import LLMSource
-    _llm_source = LLMSource(api_key=settings.openai_api_key, model=settings.openai_model)
-
 # Holds references to background tasks to prevent garbage collection
 _background_tasks: set[asyncio.Task] = set()
 
@@ -59,8 +54,7 @@ def _rate_limit_key(request: Request) -> str:
 
 def _rate_limit_for_source(key: str) -> str:
     # Slowapi passes key_func(request) to callable limits whose parameter is named "key".
-    source = key.rsplit("|", 1)[-1]
-    return settings.rate_limit_ai if source == "llm" else settings.rate_limit_api
+    return settings.rate_limit_api
 
 
 @router.get("/etymology", response_model=EtymologyResponse)
@@ -75,30 +69,22 @@ async def etymology(
     lang: str = Query(default="en", min_length=2, max_length=10),
     source: str = Query(default="combined", pattern="^(combined|wikidata|wiktionary|wiktextract|llm)$"),
 ) -> EtymologyResponse:
-    if source == "llm" and len(word.strip()) > 50:
-        raise HTTPException(status_code=422, detail="Word must be 50 characters or fewer for AI lookup")
+    if source == "llm":
+        raise HTTPException(
+            status_code=410,
+            detail="The ungrounded LLM source has been retired. Use POST /api/stories to generate a grounded narrative.",
+        )
 
     clean_word = word.strip()
     cache = get_graph_cache(request)
 
-    # Phase 3: the legacy Neo4j tree cache (HAS_ROOT / DERIVED_FROM and mode-less
-    # Query writes) is retired. It predates the v2 mode-keyed schema, and its
-    # writes now violate the `query_unique_v2` NODE KEY (mode missing) → silent
-    # failures. Non-LLM sources are served by the v2 graph endpoint; v1 remains
-    # only for the LLM tree+story shape and external callers, and no longer reads
-    # or writes the tree cache — it just records the search for /recent.
-    if source == "llm":
-        if _llm_source is None:
-            raise HTTPException(status_code=503, detail="LLM source not configured (add OPENAI_API_KEY to .env)")
-        result = await _llm_source.build_response(clean_word, lang)
-    else:
-        src = _SOURCES[source]
-        try:
-            result = await get_etymology(word=clean_word, lang_code=lang, source=src)
-        except httpx.TimeoutException:
-            raise HTTPException(status_code=408, detail="Wikidata query timed out")
-        except httpx.HTTPStatusError as e:
-            raise HTTPException(status_code=502, detail=f"Wikidata error: {e.response.status_code}")
+    src = _SOURCES[source]
+    try:
+        result = await get_etymology(word=clean_word, lang_code=lang, source=src)
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=408, detail="Wikidata query timed out")
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=502, detail=f"Wikidata error: {e.response.status_code}")
 
     if result is None:
         raise HTTPException(
@@ -106,9 +92,8 @@ async def etymology(
             detail=f"No etymology found for '{word}' in language '{lang}'",
         )
 
-    # Record the user-initiated search for the "recently explored" feed using the
-    # mode-keyed v2 Query node (schema-consistent; /recent excludes llm anyway).
-    if cache and source != "llm":
+    # Record the user-initiated search for the "recently explored" feed.
+    if cache:
         try:
             await cache.record_search_v2(clean_word, lang, source)
         except Exception:

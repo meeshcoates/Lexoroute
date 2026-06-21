@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    cors_origins: list[str] = ["http://localhost:5173"]
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     sparql_endpoint: str = "https://query.wikidata.org/sparql"
     sparql_timeout: float = 55.0
     cache_ttl: int = 3600
@@ -84,6 +84,24 @@ class Settings(BaseSettings):
     # Bound the recursive ancestry walk so a cyclic/self-referential entry can't
     # loop forever.
     wiktextract_max_depth: int = 16
+    # ------------------------------------------------------------------
+    # Phase 5 — Supabase / stories / narrator
+    # ------------------------------------------------------------------
+    supabase_url: str | None = None
+    # HS256 shared secret — fallback only; JWKS (RS256) is the default verify path.
+    supabase_jwt_secret: str | None = None
+    # Runtime role (app_login) — DML only, transaction pooler (port 6543).
+    database_url: str | None = None
+    # Migration role (owner) — DDL, session mode (port 5432).
+    migration_database_url: str | None = None
+
+    story_model_free: str = "gpt-5.4-mini"
+    story_models: list[str] = ["gpt-5.4-mini", "gpt-4o-mini", "gpt-4o", "o4-mini", "o3"]
+    free_story_daily_limit: int = 3
+    story_max_output_tokens: int = 4096
+    story_max_payload_nodes: int = 30
+    moderation_enabled: bool = True
+
     # Translation Atlas (Phase 4): computed on the fly per request. A globally
     # diverse, bounded list (NOT the first-N of expand_langs, which is
     # European-heavy and dropped Farsi/Arabic/Hindi/CJK). Tune to trade breadth

@@ -14,11 +14,18 @@ log = logging.getLogger(__name__)
 
 from app.config import settings
 from app.limiter import limiter
-from app.routers.etymology import router
+from app.routers.etymology import router as etymology_router
+from app.routers.stories import router as stories_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Database — build engine and run fail-closed security guard.
+    if settings.database_url:
+        from app.services.db import _build_engine, verify_db_security
+        _build_engine()
+        await verify_db_security()
+
     if settings.neo4j_uri and settings.neo4j_password:
         from app.services.graph_cache import GraphCache
         cache = GraphCache(settings.neo4j_uri, settings.neo4j_username, settings.neo4j_password, settings.neo4j_database)
@@ -51,11 +58,12 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
 
-app.include_router(router)
+app.include_router(etymology_router)
+app.include_router(stories_router)
 
 
 @app.get("/healthz")

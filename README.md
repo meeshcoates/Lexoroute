@@ -70,8 +70,8 @@ For environment variables, Windows-specific notes, Docker, and deployment detail
 - Great-circle arcs connect ancestor → descendant with animated flow
 - Directed arrowheads show the direction of linguistic borrowing
 - Era labels (BCE / CE) mark historical attestation
-- Three data sources: **Wikidata SPARQL**, **Wiktionary**, or both combined
-- **AI source** — GPT-powered etymology with vivid historical notes and a word-journey story (requires OpenAI key)
+- Four grounded data sources: **combined**, **Wikidata**, **Wiktionary**, and **Wiktextract**
+- Login-gated grounded story generation with cited etymology steps
 - Hover tooltips show all nodes at a stacked position (multiple languages that share the same map location)
 - Stack indicator on dots when multiple nodes share coordinates
 - Side panel with the full etymology tree
@@ -112,7 +112,7 @@ CORS_ORIGINS=["http://localhost:5173"]
 SPARQL_ENDPOINT=https://query.wikidata.org/sparql
 SPARQL_TIMEOUT=55.0
 CACHE_TTL=3600
-# Optional — enables the AI source
+# Optional — enables grounded story generation
 OPENAI_API_KEY=sk-...
 OPENAI_MODEL=gpt-5.5
 # Optional — enables the Neo4j graph cache (AuraDB Free works)
@@ -191,7 +191,7 @@ For image-backed services, Render does not automatically redeploy just because `
 |---|---|---|---|
 | `word` | string | required | Word to trace (1–100 chars) |
 | `lang` | string | `en` | BCP-47 language code (`en`, `fr`, `de`, `es`, …) |
-| `source` | string | `combined` | `wikidata` · `wiktionary` · `combined` · `llm` |
+| `source` | string | `combined` | `combined` · `wikidata` · `wiktionary` · `wiktextract` |
 
 **Response**
 
@@ -216,10 +216,16 @@ For image-backed services, Render does not automatically redeploy just because `
 |---|---|
 | 404 | No etymology found for the word |
 | 408 | Wikidata SPARQL timed out |
-| 422 | Word too long for AI source (max 50 chars) |
+| 410 | Legacy `source=llm` retired; use `POST /api/stories` |
 | 429 | Rate limit exceeded |
 | 502 | Upstream API error |
-| 503 | AI source not configured (no `OPENAI_API_KEY`) |
+
+### `POST /api/stories`
+
+Authenticated endpoint for grounded, cited story generation. Body:
+`{ "word": "...", "lang": "en", "source": "combined", "sense": null }`.
+Send `X-OpenAI-Key` only for BYO-key generation; otherwise the configured
+server key and free daily cap apply.
 
 ---
 
@@ -238,7 +244,7 @@ Lexoroute/
 │   │   │   ├── sparql.py           # SPARQL client with in-memory TTL cache
 │   │   │   ├── tree_builder.py     # Converts edge list → recursive EtymologyNode
 │   │   │   ├── etymology_service.py
-│   │   │   └── sources/            # wikidata.py · wiktionary.py · combined.py · llm.py
+│   │   │   └── sources/            # wikidata.py · wiktionary.py · wiktextract.py · combined.py
 │   │   └── data/language_coords.py # QID → {name, lat, lng, era}
 │   ├── pyproject.toml
 │   └── uv.lock

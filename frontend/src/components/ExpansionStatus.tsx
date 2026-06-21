@@ -1,18 +1,16 @@
 import { LANG_PALETTE, getLangColor } from './languageColors'
 import type { FamilyEntry } from '../types/etymology'
-import type { SourceId } from '../api/etymology'
 
 const TARGET_LANGS = Object.keys(LANG_PALETTE).filter(l => l !== 'en')
 
 interface Props {
-  source: SourceId
   hasData: boolean
   isSearching: boolean
   familyEntries: FamilyEntry[]
 }
 
-export function ExpansionStatus({ source, hasData, isSearching, familyEntries }: Props) {
-  if (source === 'llm' || !hasData) return null
+export function ExpansionStatus({ hasData, isSearching, familyEntries }: Props) {
+  if (!hasData) return null
 
   const foundLangs = new Set(
     familyEntries.filter(e => !e.is_primary).map(e => e.lang)

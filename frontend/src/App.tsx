@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { QueryClient, QueryClientProvider, useMutation, useQueryClient } from '@tanstack/react-query'
 import { SearchBar } from './components/SearchBar'
 import { EtymologyMap } from './components/EtymologyMap'
 import { EtymologyPanel, type SheetMode } from './components/EtymologyPanel'
@@ -8,34 +9,104 @@ import { ExpansionStatus } from './components/ExpansionStatus'
 import { RecentSearches } from './components/RecentSearches'
 import { SensePicker } from './components/SensePicker'
 import { toSenseGroups } from './components/senseGroups'
-import { useEtymology, useEtymologyV2, useSenses } from './hooks/useEtymology'
+import { useEtymologyV2, useSenses } from './hooks/useEtymology'
 import { useEtymologyFamily } from './hooks/useEtymologyFamily'
 import { COGNATE_FAMILY_ENABLED } from './features'
 import type { SourceId } from './api/etymology'
 import { DEFAULT_LANGUAGE, type LanguageCode } from './languages'
 import type { EtymologyNode, EtymologyResponse, GraphNode, GraphResponse } from './types/etymology'
+import { useAccessToken, useAuth, useAuthInit } from './auth/useAuth'
+import { generateStory } from './api/stories'
+import { LoginPanel } from './components/auth/LoginPanel'
+import { Gallery } from './pages/Gallery'
+import { UserPage } from './pages/UserPage'
+import { StoryPage } from './pages/StoryPage'
 
 const queryClient = new QueryClient()
 
+function RoutedPage({ children }: { children: ReactNode }) {
+  return (
+    <div className="fixed inset-0 overflow-y-auto bg-[#0D1211]">
+      {children}
+    </div>
+  )
+}
+
+function RouteLoading() {
+  return (
+    <RoutedPage>
+      <div className="min-h-dvh flex items-center justify-center text-[#B9C2B8]">
+        <div className="w-8 h-8 border-2 border-[#3BAF95] border-t-transparent rounded-full animate-spin" />
+      </div>
+    </RoutedPage>
+  )
+}
+
+function RequireAuth({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuth()
+  if (loading) return <RouteLoading />
+  if (!user) return <Navigate to="/login" replace />
+  return <>{children}</>
+}
+
+function AuthNav() {
+  const { user, signOut } = useAuth()
+
+  return (
+    <nav className="flex items-center gap-2 shrink-0">
+      <Link
+        to="/gallery"
+        className="min-h-8 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors
+          bg-[#1D2925] border-[#30403A] text-[#B9C2B8] hover:text-[#F1ECE2]"
+      >
+        Gallery
+      </Link>
+      {user ? (
+        <>
+          <Link
+            to="/me"
+            className="min-h-8 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors
+              bg-[#142521] border-[#2F6F63] text-[#3BAF95] hover:text-[#F1ECE2]"
+            title={user.email ?? 'Account'}
+          >
+            Account
+          </Link>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="min-h-8 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors
+              bg-[#1D2925] border-[#30403A] text-[#78867D] hover:text-[#B9C2B8]"
+          >
+            Sign out
+          </button>
+        </>
+      ) : (
+        <Link
+          to="/login"
+          className="min-h-8 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors
+            bg-[#3BAF95] border-[#3BAF95] text-[#07110F] hover:brightness-110"
+        >
+          Sign in
+        </Link>
+      )}
+    </nav>
+  )
+}
+
 function EtymologyApp() {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const token = useAccessToken()
+  const byoKey = useAuth((s) => s.byo_key)
   const [searchWord, setSearchWord] = useState<string | null>(null)
   const [language, setLanguage] = useState<LanguageCode>(DEFAULT_LANGUAGE)
   const [source, setSource] = useState<SourceId>('combined')
   const [sheetMode, setSheetMode] = useState<SheetMode>('collapsed')
   // Phase 4: which etymology of a homograph to trace (null = source default, #1).
   const [senseId, setSenseId] = useState<string | null>(null)
-  const useGraphMode = source !== 'llm'
-  const sourceV2: Exclude<SourceId, 'llm'> = source === 'llm' ? 'combined' : source
-  const legacyQuery = useEtymology(searchWord, language, source, !useGraphMode)
-  const graphQuery = useEtymologyV2(
-    useGraphMode ? searchWord : null,
-    language,
-    sourceV2,
-    useGraphMode,
-    senseId,
-  )
-  const sensesQuery = useSenses(useGraphMode ? searchWord : null, language, useGraphMode)
+  const graphQuery = useEtymologyV2(searchWord, language, source, true, senseId)
+  const sensesQuery = useSenses(searchWord, language)
   const senseGroups = useMemo(
     () => toSenseGroups(sensesQuery.data?.senses ?? []),
     [sensesQuery.data],
@@ -43,23 +114,32 @@ function EtymologyApp() {
   const activeSense = senseId ?? senseGroups[0]?.group ?? ''
   const graphData = graphQuery.data
   const graphAsTree = useMemo(() => graphToEtymologyResponse(graphData), [graphData])
-  const data = useGraphMode ? graphAsTree : legacyQuery.data
-  const isLoading = useGraphMode ? graphQuery.isLoading : legacyQuery.isLoading
-  const error = useGraphMode ? graphQuery.error : legacyQuery.error
+  const data = graphAsTree
+  const isLoading = graphQuery.isLoading
+  const error = graphQuery.error
   const { data: familyData, isFetching: familyFetching } = useEtymologyFamily(
-    searchWord, language, source, source !== 'llm' && !!data,
+    searchWord, language, source, !!data,
   )
   const familyEntries = familyData?.entries ?? []
   const familyExpanding = familyData?.status === 'expanding'
-  const isSearchingLangs = source !== 'llm' && !!data && (familyFetching || familyExpanding)
-  const resultLanguageCount = useGraphMode && graphData
-    ? countGraphLanguages(graphData)
-    : data
-      ? countLanguages(data.root)
-      : 0
-  const resultRootLanguage = useGraphMode && graphData
-    ? graphRootLanguage(graphData)
-    : data?.root.language
+  const isSearchingLangs = !!data && (familyFetching || familyExpanding)
+  const resultLanguageCount = graphData ? countGraphLanguages(graphData) : 0
+  const resultRootLanguage = graphData ? graphRootLanguage(graphData) : undefined
+
+  const storyMutation = useMutation({
+    mutationFn: (word: string) => generateStory(
+      { word, lang: language, source, sense: senseId },
+      token!,
+      byoKey,
+    ),
+    onSuccess: (story) => navigate(`/story/${story.id}`),
+  })
+
+  function handleGenerateStory() {
+    if (!searchWord) return
+    if (!user) { navigate('/login'); return }
+    storyMutation.mutate(searchWord)
+  }
 
   // Surface a completed search in the live feed right away, rather than waiting
   // for the next poll.
@@ -79,10 +159,8 @@ function EtymologyApp() {
   }
 
   function handleRecentSelect(word: string, lang: LanguageCode, src: SourceId) {
-    // Re-run with the source the word was originally explored under so the
-    // cached result is reused. ('llm' is filtered out server-side.)
     setLanguage(lang)
-    if (src !== 'llm') setSource(src)
+    setSource(src)
     handleSearch(word)
   }
 
@@ -104,7 +182,15 @@ function EtymologyApp() {
               </button>
               <span className="hidden sm:inline text-[#78867D] text-sm truncate">trace a word through history</span>
             </div>
-            <SourceSelector value={source} onChange={setSource} />
+            <div className="flex flex-wrap items-center gap-2">
+              <SourceSelector
+                value={source}
+                onChange={setSource}
+                onGenerateStory={searchWord ? handleGenerateStory : undefined}
+                generatingStory={storyMutation.isPending}
+              />
+              <AuthNav />
+            </div>
           </div>
           <SearchBar
             onSearch={handleSearch}
@@ -115,19 +201,14 @@ function EtymologyApp() {
         </div>
       </header>
 
-      {/* AI warning */}
-      {source === 'llm' && (
-        <div className="shrink-0 px-3 sm:px-4 py-1.5 text-xs border-b border-[#3D2E5A]/70 bg-[#1E1530] text-[#A98FD8] flex items-center gap-1.5">
-          <span className="opacity-70">⚠</span>
-          AI-generated — etymology may be inaccurate or fabricated. Verify with primary sources.
-        </div>
-      )}
-
       {/* Status bar */}
-      {(error || data) && (
+      {(error || data || storyMutation.error) && (
         <div className="shrink-0 px-3 sm:px-4 py-1.5 text-xs sm:text-sm border-b border-[#30403A]/70 bg-[#121A18]">
           {error && (
             <p className="text-[#D06F61]">{(error as Error).message}</p>
+          )}
+          {storyMutation.error && (
+            <p className="text-[#D06F61]">{(storyMutation.error as Error).message}</p>
           )}
           {data && (
             <div>
@@ -143,9 +224,7 @@ function EtymologyApp() {
               {data.story && (
                 <p className="hidden sm:block text-[#78867D] text-xs mt-0.5 italic">{data.story}</p>
               )}
-              {useGraphMode && (
-                <SensePicker groups={senseGroups} selected={activeSense} onSelect={setSenseId} />
-              )}
+              <SensePicker groups={senseGroups} selected={activeSense} onSelect={setSenseId} />
             </div>
           )}
         </div>
@@ -154,8 +233,7 @@ function EtymologyApp() {
       {/* Language expansion progress — Cognate Family is disabled until Phase 4 */}
       {COGNATE_FAMILY_ENABLED && (
         <ExpansionStatus
-          source={source}
-          hasData={source !== 'llm' && !!data}
+          hasData={!!data}
           isSearching={isSearchingLangs}
           familyEntries={familyEntries}
         />
@@ -170,7 +248,7 @@ function EtymologyApp() {
             familyEntries={familyEntries}
             familyExpanding={familyExpanding}
             panelMode={data ? sheetMode : null}
-            graphData={useGraphMode ? graphData : undefined}
+            graphData={graphData}
           />
           <EmptyState loading={isLoading} searched={!!searchWord} />
         </div>
@@ -287,20 +365,62 @@ function graphRootLanguage(graph: GraphResponse): string {
   return `${roots[0]} + ${roots.length - 1} more`
 }
 
-function countLanguages(node: EtymologyNode): number {
-  const langs = new Set<string>()
-  function walk(n: EtymologyNode) {
-    langs.add(n.language_qid)
-    n.children.forEach(walk)
-  }
-  walk(node)
-  return langs.size
+
+function LoginRoute() {
+  const { user, loading } = useAuth()
+  if (loading) return <RouteLoading />
+  if (user) return <Navigate to="/me" replace />
+  return (
+    <RoutedPage>
+      <LoginPanel />
+    </RoutedPage>
+  )
+}
+
+function AppRoutes() {
+  useAuthInit()
+
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<EtymologyApp />} />
+        <Route path="/login" element={<LoginRoute />} />
+        <Route
+          path="/me"
+          element={
+            <RequireAuth>
+              <RoutedPage>
+                <UserPage />
+              </RoutedPage>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/gallery"
+          element={
+            <RoutedPage>
+              <Gallery />
+            </RoutedPage>
+          }
+        />
+        <Route
+          path="/story/:id"
+          element={
+            <RoutedPage>
+              <StoryPage />
+            </RoutedPage>
+          }
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  )
 }
 
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <EtymologyApp />
+      <AppRoutes />
     </QueryClientProvider>
   )
 }
