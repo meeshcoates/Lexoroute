@@ -73,6 +73,31 @@ class Story(Base):
     )
 
 
+class ComicBook(Base):
+    __tablename__ = "comic_books"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    story_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("stories.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    owner_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
+    tier: Mapped[str] = mapped_column(String(10), nullable=False, default="byo")
+    model_text: Mapped[str] = mapped_column(String(100), nullable=False)
+    model_image: Mapped[str] = mapped_column(String(100), nullable=False)
+    style: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
+    panels: Mapped[list[Any]] = mapped_column(JSONB, nullable=False, default=list)
+    coverage: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
 class DailyUsage(Base):
     __tablename__ = "daily_usage"
 
@@ -81,6 +106,20 @@ class DailyUsage(Base):
     # 'story' | 'tts' — separate counters with separate limits, both part of the free tier quota.
     kind: Mapped[str] = mapped_column(String(20), primary_key=True, default="story")
     used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class StoryStar(Base):
+    __tablename__ = "story_stars"
+
+    story_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("stories.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class Feedback(Base):

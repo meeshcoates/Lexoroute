@@ -15,7 +15,7 @@ export function useEtymologyFamily(
   return useQuery<FamilyResponse>({
     queryKey: ['etymology-family', word, lang, source, Boolean(token)],
     queryFn: () => fetchEtymologyFamily(word!, lang, source, token),
-    // Cognate Family is disabled until Phase 4 (roadmap 2b/4). While off, never
+    // While Cognate Family is off, never
     // issue the request — the endpoint deliberately 404s, so fetching would just
     // retry-storm a known-empty result.
     enabled: COGNATE_FAMILY_ENABLED && primaryLoaded && !!word,

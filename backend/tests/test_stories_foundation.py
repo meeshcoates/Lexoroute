@@ -9,7 +9,7 @@ from fastapi import HTTPException
 
 from app.auth import AuthUser
 from app.models.db_models import Story
-from app.models.stories import StoryUpdate
+from app.models.stories import ComicCreate, StoryUpdate
 from app.routers import stories
 
 
@@ -163,3 +163,18 @@ async def test_update_story_hides_non_owner_story(monkeypatch: pytest.MonkeyPatc
         await stories.update_story(row.id, StoryUpdate(is_public=True), _auth_user(uuid.uuid4()))
 
     assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_create_comic_requires_byo_key_before_db_access() -> None:
+    owner_id = uuid.uuid4()
+
+    with pytest.raises(HTTPException) as exc:
+        await stories.create_comic(
+            uuid.uuid4(),
+            ComicCreate(style="illuminated", panel_count=2),
+            _auth_user(owner_id),
+            x_openai_key=None,
+        )
+
+    assert exc.value.status_code == 402

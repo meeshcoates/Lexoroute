@@ -45,6 +45,8 @@ class StoryPublic(BaseModel):
     beats: list[Any] | None
     prose: str | None
     created_at: datetime
+    star_count: int = 0
+    user_has_starred: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -85,6 +87,45 @@ class StoryCreate(BaseModel):
 
 class StoryUpdate(BaseModel):
     is_public: bool
+
+
+# ---------------------------------------------------------------------------
+# Comics
+# ---------------------------------------------------------------------------
+
+class ComicCreate(BaseModel):
+    style: str = Field(default="illuminated", pattern="^(illuminated|noir|woodcut|ligne_claire)$")
+    panel_count: int = Field(default=4, ge=2, le=8)
+    text_model: str | None = Field(default=None, max_length=100)
+    image_model: str | None = Field(default=None, max_length=100)
+
+
+class ComicPanelResponse(BaseModel):
+    panel_id: str
+    beat_step_ids: list[str]
+    caption: str
+    narration: str | None = None
+    image_prompt: str
+    image_data_url: str | None = None
+    citation_refs: list[dict[str, Any]]
+    safety_status: str
+
+
+class ComicBookResponse(BaseModel):
+    id: uuid.UUID
+    story_id: uuid.UUID
+    owner_id: uuid.UUID
+    tier: str
+    model_text: str
+    model_image: str
+    style: str
+    status: str
+    panels: list[ComicPanelResponse]
+    coverage: dict[str, Any] | None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
 
 
 # ---------------------------------------------------------------------------

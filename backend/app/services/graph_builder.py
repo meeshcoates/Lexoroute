@@ -1,6 +1,6 @@
 """Builds a canonical DAG (GraphResponse) from raw etymology edges.
 
-Phase 1c: deterministic node IDs via blake2b, cycle logging, root detection.
+Deterministic node IDs via blake2b, cycle logging, root detection.
 """
 from __future__ import annotations
 
@@ -30,13 +30,15 @@ def _canonical_id_fields(
     lemma: str,
     lang_code: str | None,
     lang_qid: str | None,
-    source_entry_id: str | None,
+    source_entry_id: str | None = None,  # kept for callers but excluded from hash
 ) -> str:
-    """Deterministic blake2b node identity from a node's defining fields.
+    """Deterministic blake2b node identity: (normalized_lemma, language).
 
-    Provisional Phase-1/3 identity: (lemma_identity, canonical_lang_key,
-    sense:none, stage:none, entry_key). NFC + trim only (no case/diacritic
-    folding). Identity keys are never None (Neo4j NODE KEY rejects nulls).
+    Identity is (lemma, lang_code) only — source_entry_id is intentionally
+    excluded so the same word in the same language deduplicates across sources
+    and across multiple sense entries from the same source (e.g. Wiktionary
+    Etymology_1 vs Etymology_2 both produce the same PIE ancestor node).
+    NFC + trim only (no case/diacritic folding).
     """
     lemma_identity = unicodedata.normalize("NFC", lemma).strip()
     if lang_code:
@@ -45,14 +47,10 @@ def _canonical_id_fields(
         canonical_lang_key = f"und-qid-{lang_qid}"
     else:
         canonical_lang_key = "und-unknown"
-    entry_key = f"entry:{source_entry_id}" if source_entry_id else "entry:none"
     payload = json.dumps(
         {
             "lemma_identity": lemma_identity,
             "canonical_lang_key": canonical_lang_key,
-            "sense_key": "sense:none",
-            "stage_key": "stage:none",
-            "entry_key": entry_key,
         },
         ensure_ascii=False,
         sort_keys=True,
@@ -61,7 +59,7 @@ def _canonical_id_fields(
 
 
 def _canonical_id(edge: RawEtymologyEdge) -> str:
-    return _canonical_id_fields(edge.lemma, edge.lang_code, edge.lang_qid, edge.source_entry_id)
+    return _canonical_id_fields(edge.lemma, edge.lang_code, edge.lang_qid)
 
 
 def _resolve_metadata(

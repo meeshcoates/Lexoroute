@@ -7,7 +7,7 @@ class RawEtymologyEdge(BaseModel):
     lemma: str
     # Optional/derived: unknown or reconstructed-only language codes (e.g. `zxx`,
     # or a code with no Wikidata entity) have no QID. The node is still emitted
-    # with its `lang_code`; we never bridge across it or drop it (roadmap Phase 3).
+    # with its `lang_code`; we never bridge across it or drop it.
     lang_qid: str | None = None
     parent_id: str | None
     source: str
@@ -23,13 +23,13 @@ class RawNode(BaseModel):
     lang_qid: str | None = None
     lang_code: str | None = None
     source_entry_id: str | None = None
-    # Phase 3: provenance-backed reconstructed/template-only forms are legitimate
+    # Provenance-backed reconstructed/template-only forms are legitimate
     # nodes. `kind` classifies them; reconstructed/template_only carry lower
     # confidence but are NEVER dropped.
     kind: str = "normal"  # "normal" | "reconstructed" | "template_only" | "unknown"
     confidence: float = 1.0
     citation: str | None = None
-    # Phase 3: lexical metadata captured from Wiktextract (sounds / tr=).
+    # Lexical metadata captured from Wiktextract (sounds / tr=).
     ipa: str | None = None
     transliteration: str | None = None
     gloss: str | None = None
@@ -66,7 +66,7 @@ class GraphNode(BaseModel):
     coordinates: tuple[float, float] | None = None
     era: int | None = None
     source: str
-    # Phase 3: lexical metadata (populated by the Wiktextract source).
+    # Lexical metadata (populated by the Wiktextract source).
     ipa: str | None = None
     transliteration: str | None = None
     gloss: str | None = None
@@ -88,10 +88,10 @@ class GraphResponse(BaseModel):
     edges: list[GraphEdge]
     root_ids: list[str]
     node_count: int
-    # Phase 3: n-ary derivation events (compound/affix/blend). The same
+    # N-ary derivation events (compound/affix/blend). The same
     # information is ALSO emitted as pairwise `relation=compound` edges so the
     # existing edge-based renderer shows components; the structured events here
-    # feed the Phase-5 n-ary event UI.
+    # feed the n-ary event UI.
     events: list[DerivationEvent] = []
     diagnostics: list[str] = []
 
@@ -106,7 +106,7 @@ class EtymologyNode(BaseModel):
     source: str
     children: list[EtymologyNode] = []
     historical_note: str | None = None
-    # Phase 4: lexical metadata carried from the v2 graph so map popups show
+    # Lexical metadata carried from the v2 graph so map popups show
     # IPA / transliteration / gloss for tree-derived (atlas) nodes too.
     ipa: str | None = None
     transliteration: str | None = None
@@ -135,12 +135,12 @@ class FamilyResponse(BaseModel):
 
 
 class SenseCandidate(BaseModel):
-    """One pickable sense for the Phase-4 interactive disambiguation flow.
+    """One pickable sense for the interactive disambiguation flow.
 
     Sourced from the Wiktextract index. `etymology_group` is the etymology-mode
     collapsing key (the Wiktextract `etymology_number`, "1"/"2"/…): senses that
     share an etymology become one option in Etymology mode, while Atlas mode can
-    present them per-sense (roadmap Phase 4)."""
+    present them per-sense."""
     sense_id: str
     pos: str | None = None
     gloss: str | None = None

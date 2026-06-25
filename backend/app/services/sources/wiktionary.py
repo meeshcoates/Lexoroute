@@ -154,7 +154,7 @@ def _parse_chain(word: str, lang_code: str, wikitext: str) -> list[RawEtymologyE
         # fabricated ancestry: for A→B(unknown)→C it dropped B and linked A→C,
         # inventing an edge that the source never stated. Now an unknown-code node
         # is kept (lang_qid=None, no coordinates) and the real adjacency A→B→C is
-        # preserved (roadmap Phase 3: "keep the node, don't bridge and don't drop").
+        # preserved: keep the node, don't bridge and don't drop.
         #
         # `matches[i]` describes the edge from chain[i] to chain[i+1], so the
         # relation index lines up with the immediate-successor link.
@@ -187,7 +187,7 @@ class WiktionarySource:
     async def fetch_edges(
         self, word: str, lang_code: str, sense: str | None = None
     ) -> RawEtymologyResult:
-        # `sense` is a Wiktextract-only selector (Phase 4); Wiktionary ignores it.
+        # `sense` is a Wiktextract-only selector; Wiktionary ignores it.
         wikitext = await _fetch_wikitext(word)
         if not wikitext:
             return RawEtymologyResult(edges=[])

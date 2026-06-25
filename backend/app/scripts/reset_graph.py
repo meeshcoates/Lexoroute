@@ -1,9 +1,9 @@
-"""Destructive dev reset for the Neo4j graph cache (Phase 3).
+"""Destructive dev reset for the Neo4j graph cache.
 
 Wipes ALL data, drops EVERY constraint, and recreates only the current
-(Phase-2/3) schema. This is the fresh-setup path for an experimental database
+schema. This is the fresh-setup path for an experimental database
 where old contents are disposable — it deliberately does NOT preserve anything,
-unlike `migrate_constraints` (which carefully kept Phase-1 data and is now
+unlike `migrate_constraints` (which carefully kept legacy data and is now
 superseded for fresh setups).
 
     uv run python -m app.scripts.reset_graph          # dry run — prints the plan
@@ -58,7 +58,7 @@ async def _reset(*, confirmed: bool) -> int:
             await result.consume()
         print("  deleted all nodes and relationships")
 
-        # 2. Drop EVERY existing constraint (clears Phase-1 / stray names too).
+        # 2. Drop EVERY existing constraint (clears legacy / stray names too).
         async with driver.session(database=db) as session:
             result = await session.run("SHOW CONSTRAINTS YIELD name RETURN name")
             names = [r["name"] async for r in result]
@@ -75,7 +75,7 @@ async def _reset(*, confirmed: bool) -> int:
                 await session.run(cypher)
             print(f"  created constraint: {name}")
 
-        print("Reset complete — fresh Phase-2/3 schema, no data.")
+        print("Reset complete — fresh schema, no data.")
         return 0
     finally:
         await driver.close()
@@ -83,7 +83,7 @@ async def _reset(*, confirmed: bool) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
-        description="Destructively reset the Neo4j graph cache to a fresh Phase-2/3 schema."
+        description="Destructively reset the Neo4j graph cache to a fresh schema."
     )
     ap.add_argument(
         "--yes",

@@ -1,14 +1,14 @@
-"""Wiktextract source — reads the local kaikki index (Phase 3).
+"""Wiktextract source — reads the local kaikki index.
 
 Returns a referentially-complete `RawEtymologyResult`:
   - typed binary parent edges (inherited/borrowed/derived/calque) built from
     `etymology_templates`,
   - n-ary `DerivationEvent`s for compound/affix/blend, ALSO emitted as pairwise
     `relation=compound|affix|blend` edges so the existing edge-based renderer
-    shows components (the structured events feed the Phase-5 n-ary event UI),
+    shows components (the structured events feed the n-ary event UI),
   - IPA / transliteration / gloss captured per node.
 
-Correctness rules (roadmap Phase 3):
+Correctness rules:
   - unknown language codes are KEPT (lang_qid=None, no coords), never bridged
     across and never dropped — every node is referentially present in `nodes`,
   - reconstructed/template-only forms are legitimate, provenance-backed nodes
@@ -95,9 +95,9 @@ def _pick_entry(entries: list[IndexEntry]) -> IndexEntry | None:
 
     The index keeps ALL etymologies/POS for a (lang, lemma) so nothing is
     dropped at ingest; the choice of WHICH to trace happens here. Multi-etymology
-    disambiguation is Phase 4 (the sense picker) — until then we trace ONE
-    coherent etymology rather than merging several into a noisy graph (roadmap
-    1a). Preference: entries carrying templates, then the lowest etymology_number
+    disambiguation (the sense picker) aside, we trace ONE coherent etymology
+    rather than merging several into a noisy graph. Preference: entries carrying
+    templates, then the lowest etymology_number
     (numeric). `min` is stable, so equal keys keep index order.
     """
     if not entries:
@@ -140,9 +140,9 @@ class WiktextractSource:
         return await asyncio.to_thread(self._walk, word, lang_code, sense)
 
     async def list_senses(self, word: str, lang_code: str) -> list[SenseCandidate]:
-        """Sense candidates for the Phase-4 picker, read from the index.
+        """Sense candidates for the picker, read from the index.
 
-        Reuses the Phase-3 index (no extra fetch cost). Degrades to an empty list
+        Reuses the index (no extra fetch cost). Degrades to an empty list
         when the index is missing or stale — the frontend then traces silently
         (0–1 sense ⇒ no picker)."""
         if not self._index.exists() or self._index.version() != INDEX_VERSION:
@@ -205,7 +205,7 @@ class WiktextractSource:
         return nid
 
     def _select_entry(self, entries: list[IndexEntry], target_group: str | None) -> IndexEntry | None:
-        """Pick the entry for the requested etymology group (Phase-4 sense), or
+        """Pick the entry for the requested etymology group (sense), or
         fall back to the deterministic default when none is requested/matches."""
         if target_group:
             for e in entries:
@@ -230,14 +230,14 @@ class WiktextractSource:
         if rec is None:
             return nid
 
-        # Surface multi-etymology ambiguity (the sense picker resolves it in
-        # Phase 4). We trace exactly one coherent etymology; record which.
+        # Surface multi-etymology ambiguity (the sense picker resolves it).
+        # We trace exactly one coherent etymology; record which.
         distinct = sorted({e.etymology_number or "1" for e in entries if e.etymology_templates})
         if len(distinct) > 1:
             ctx.diagnostics.append(
                 f"multiple_etymologies: {lang_code}:{normalize_lemma(lemma)} has "
                 f"{len(distinct)} etymologies {distinct}; traced "
-                f"#{rec.etymology_number or '1'} (sense disambiguation is Phase 4)"
+                f"#{rec.etymology_number or '1'} (sense disambiguation pending)"
             )
 
         # Fill headword metadata from its own record.

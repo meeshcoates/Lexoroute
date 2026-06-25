@@ -1,4 +1,4 @@
-"""Build the local Wiktextract index (Phase 3).
+"""Build the local Wiktextract index.
 
     uv run python -m app.scripts.ingest_wiktextract --input path/to/dump.jsonl.gz
     uv run python -m app.scripts.ingest_wiktextract          # download + build
@@ -9,7 +9,7 @@ on-disk INDEX stays small (tens of MB for the configured languages) even though
 the source download is large. The index is a read-only sidecar — keep it out of
 git (see backend/.gitignore: data/*.sqlite).
 
-Ancestry-aware filtering (roadmap Phase 3): filtering by `wiktextract_langs`
+Ancestry-aware filtering: filtering by `wiktextract_langs`
 alone truncates chains that pass *through* proto/historical codes (ملح would
 never reach Proto-Semitic). So pass 1 imports `wiktextract_langs ∪
 required_ancestor_langs` and records every ancestor key its templates reference;
@@ -86,7 +86,7 @@ def _fine_key(rec: dict) -> tuple[str, str, str, str] | None:
     original index kept only the first, which could trace the WRONG etymology
     (the 'salt' class of bug). Keying on this finer tuple keeps them all; the
     source's `_pick_entry` chooses among them deterministically (sense
-    disambiguation is Phase 4)."""
+    disambiguation comes later)."""
     ck = _record_key(rec)
     if ck is None:
         return None

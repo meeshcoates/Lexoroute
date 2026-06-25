@@ -1,7 +1,7 @@
-"""Phase 2 tests — query-scoped snapshots and schema_version gates.
+"""Tests for query-scoped snapshots and schema_version gates.
 
 Tests here run without a live Neo4j instance. They verify:
-  - GRAPH_SCHEMA_VERSION is correctly set to 2 (Phase-3 persistence bump)
+  - GRAPH_SCHEMA_VERSION is correctly set to 2
   - Settings fields are present with correct defaults
   - Family endpoint serves the on-the-fly atlas (200), 503 without a translator
   - V2 endpoint still serves data when cache is unavailable
@@ -25,9 +25,8 @@ from app.services.graph_cache import GRAPH_SCHEMA_VERSION
 # ---------------------------------------------------------------------------
 
 def test_graph_schema_version_is_two():
-    # Phase 3 bumped this to 2 so v1 snapshots (which lack IPA / translit /
-    # gloss / confidence / events) are ignored rather than served as a
-    # divergent cache hit.
+    # v1 snapshots lack IPA / translit / gloss / confidence / events, so they
+    # are ignored rather than served as a divergent cache hit.
     assert GRAPH_SCHEMA_VERSION == 2
 
 
@@ -42,11 +41,10 @@ def test_settings_bypass_legacy_cache_defaults_false():
 
 
 def test_settings_enable_expansion_defaults_false():
-    """Roadmap 1e: background expansion stays OFF during Phases 1–3.
+    """Background expansion stays off by default.
 
     The legacy expansion path writes no-`mode` Query/ConceptGroup nodes (which
-    violate the Phase-2 NODE KEY constraints) and synthetic label nodes. It must
-    not run by default until Phase 4 re-enables mode-tagged expansion.
+    violate the mode-keyed NODE KEY constraints) and synthetic label nodes.
 
     Asserts the *code* default (ignoring any local .env) so a stray
     ENABLE_EXPANSION=true can't make the unsafe default pass silently.
@@ -64,7 +62,7 @@ async def test_shares_ancestry_returns_false_when_bypassed(monkeypatch):
     """shares_ancestry must return False immediately when bypass_legacy_cache is on.
 
     This prevents stale v1 canonical nodes from generating false cognate hits
-    while the database still contains pre-Phase-2 data.
+    while the database still contains legacy mode-less data.
     """
     from unittest.mock import AsyncMock, MagicMock
     import app.services.graph_cache as gc_module
@@ -118,16 +116,16 @@ async def test_get_graph_returns_none_when_bypassed(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# get_family_v2 is disabled (serves nothing) until Phase 4
+# get_family_v2 is disabled and serves nothing.
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_get_family_v2_returns_none():
-    """get_family_v2 must NOT read legacy tree data; it serves nothing in Phase 2.
+    """get_family_v2 must NOT read legacy tree data.
 
     The method previously fell back to self.get() (HAS_ROOT/DERIVED_FROM tree),
     which would re-serve the polluted v1 cache. It now returns None unconditionally
-    until Phase 4 supplies a native graph-aware family renderer.
+    because the family view is graph-aware and served through the atlas path.
     """
     from app.services.graph_cache import GraphCache
     cache = GraphCache.__new__(GraphCache)  # no driver — proves no DB call is made
@@ -136,7 +134,7 @@ async def test_get_family_v2_returns_none():
 
 
 def test_family_endpoint_serves_atlas(monkeypatch):
-    """Phase 4: /api/etymology/family computes the Translation Atlas on the fly
+    """/api/etymology/family computes the Translation Atlas on the fly
     (200 with entries), no longer reading the legacy ConceptGroup cache."""
     from fastapi.testclient import TestClient
     from app.main import app
@@ -204,12 +202,12 @@ def test_graph_schema_version_matches_settings():
 
 
 # ---------------------------------------------------------------------------
-# Phase 3: snapshot (de)serialization helpers — the field contract that keeps a
-# cache HIT identical to the originating fetch. (The Cypher property-name glue
+# Snapshot (de)serialization helpers — the field contract that keeps a cache HIT
+# identical to the originating fetch. (The Cypher property-name glue
 # between write and read is only covered by a live store→get round-trip.)
 # ---------------------------------------------------------------------------
 
-def test_snapshot_helpers_roundtrip_phase3_fields():
+def test_snapshot_helpers_roundtrip_current_fields():
     from app.models.etymology import (
         DerivationComponent, DerivationEvent, GraphEdge, GraphNode, GraphResponse,
     )
@@ -241,7 +239,7 @@ def test_snapshot_helpers_roundtrip_phase3_fields():
         root_ids=["n-proto"], node_count=2, events=[event],
     )
 
-    # WRITE side carries the Phase-3 fields.
+    # WRITE side carries the current graph metadata fields.
     node_props = _snap_node_props(ar_node, is_root=False)
     assert node_props["ipa"] == "/malħ/"
     assert node_props["transliteration"] == "milḥ"
@@ -277,8 +275,8 @@ def test_snapshot_helpers_roundtrip_phase3_fields():
     assert rebuilt.events[0].components[0].node_id == "n-proto"
 
 
-def test_graph_from_snapshot_tolerates_missing_phase3_fields():
-    """A pre-Phase-3 row (no confidence/source/events) still rebuilds with defaults."""
+def test_graph_from_snapshot_tolerates_missing_metadata_fields():
+    """A legacy row (no confidence/source/events) still rebuilds with defaults."""
     from app.services.graph_cache import _graph_from_snapshot
 
     node_rows = [{

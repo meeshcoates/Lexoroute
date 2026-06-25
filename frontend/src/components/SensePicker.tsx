@@ -7,8 +7,8 @@ interface Props {
 }
 
 /**
- * Phase 4: lets the user switch which etymology of a homograph is traced
- * (e.g. "date" the fruit vs the point in time). Renders nothing for 0–1 group.
+ * Lets the user switch which etymology of a homograph is traced
+ * (e.g. "date" the fruit vs the point in time). Renders nothing for 0-1 group.
  */
 export function SensePicker({ groups, selected, onSelect }: Props) {
   if (groups.length < 2) return null

@@ -1,4 +1,4 @@
-"""Tests for SPARQL injection safety (Phase 1e fix).
+"""Tests for SPARQL injection safety.
 
 Bugs locked down:
 - word containing " or backslash or newline was interpolated raw into a SPARQL string literal

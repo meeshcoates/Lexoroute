@@ -52,7 +52,15 @@ function BYOKeyField() {
         OpenAI API Key <span className="font-normal" style={{ color: '#4a6e69' }}>(power tier)</span>
       </label>
       <p className="text-xs" style={{ color: '#4a6e69' }}>
-        Used only for your requests. Sent once per generation, never stored on our servers.
+        Used only for your requests. Sent once per generation, never stored on our servers.{' '}
+        <a
+          href="https://github.com/Prhmma/Lexoroute"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: '#3baf95' }}
+        >
+          Verify in the source code.
+        </a>
       </p>
       <div className="flex gap-2">
         <input
@@ -270,6 +278,13 @@ export function UserPage() {
             <p className="mt-1 text-sm" style={{ color: '#7a9e98' }}>{user.email}</p>
           </div>
           <div className="flex gap-3">
+            <Link
+              to="/gallery"
+              className="text-sm px-4 py-2 rounded-lg transition-opacity hover:opacity-80"
+              style={{ background: '#131e1c', border: '1px solid #2a3d39', color: '#7a9e98' }}
+            >
+              Gallery
+            </Link>
             <Link
               to="/"
               className="text-sm px-4 py-2 rounded-lg transition-opacity hover:opacity-80"

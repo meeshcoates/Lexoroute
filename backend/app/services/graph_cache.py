@@ -29,16 +29,16 @@ log = logging.getLogger(__name__)
 #   v4 = search-ranked exact aliases + Wiktionary translation subpages/variants
 EXPAND_VERSION = 4
 
-# Phase 2/3: schema version for graph snapshots.
+# Schema version for graph snapshots.
 # Bumped when the query-scoped snapshot model changes. Snapshots below this
 # are ignored by get_graph / get_family_v2.
-#   v1 = Phase-2 query-scoped snapshot (lemma/lang/coords/era/source)
-#   v2 = Phase-3 persistence: IPA / transliteration / gloss / node+edge
+#   v1 = query-scoped snapshot (lemma/lang/coords/era/source)
+#   v2 = persistence: IPA / transliteration / gloss / node+edge
 #        confidence / edge source / n-ary derivation events now round-trip,
 #        so a cache hit returns the same data as the first fetch.
 GRAPH_SCHEMA_VERSION = settings.graph_schema_version
 
-# Single source of truth for the current (Phase-2/3) Neo4j constraints.
+# Single source of truth for the current Neo4j constraints.
 # Used by init_constraints (startup) and the reset_graph dev script so the
 # schema can never drift between the two. (migrate_constraints predates this
 # and is now superseded by reset_graph for fresh setups.)
@@ -50,7 +50,7 @@ GRAPH_CONSTRAINTS: list[tuple[str, str]] = [
         "FOR (n:EtymNode) REQUIRE n.id IS UNIQUE",
     ),
     # Query snapshot — `mode` keeps etymology / atlas / cognate results from
-    # colliding. (`sense_id` is added in Phase 4.)
+    # colliding.
     (
         "query_unique_v2",
         "CREATE CONSTRAINT query_unique_v2 IF NOT EXISTS "
@@ -66,7 +66,7 @@ GRAPH_CONSTRAINTS: list[tuple[str, str]] = [
 
 
 # ---------------------------------------------------------------------------
-# Phase-2/3 snapshot (de)serialization — pure helpers, Neo4j-free so the
+# Snapshot (de)serialization — pure helpers, Neo4j-free so the
 # field contract is unit-testable without a live database. The Cypher in
 # store_graph / get_graph must keep the property NAMES below in lockstep;
 # a live store→get round-trip is the only check that covers that glue.
@@ -83,7 +83,7 @@ def _snap_node_props(n: GraphNode, *, is_root: bool) -> dict[str, Any]:
         "lng": n.coordinates[1] if n.coordinates else None,
         "era": n.era,
         "source_str": n.source,
-        # Phase 3 lexical metadata + confidence.
+        # Lexical metadata + confidence.
         "ipa": n.ipa,
         "transliteration": n.transliteration,
         "gloss": n.gloss,
@@ -99,7 +99,7 @@ def _snap_edge_props(e: GraphEdge, query_id: str) -> dict[str, Any]:
         "query_id": query_id,
         "relation": e.relation,
         "citation": e.citation,
-        # Phase 3: which source contributed the edge, and its confidence.
+        # Which source contributed the edge, and its confidence.
         "source": e.source,
         "confidence": e.confidence,
     }
@@ -110,8 +110,7 @@ def _events_to_json(events: list[DerivationEvent]) -> str:
 
     Events are query-scoped and reference canonical EtymNode ids (which are
     stable and present among the snapshot nodes), so a JSON blob on the Query
-    node round-trips them exactly without a separate event graph model (that is
-    Phase-5 territory)."""
+    node round-trips them exactly without a separate event graph model."""
     return json.dumps([e.model_dump() for e in events], ensure_ascii=False)
 
 
@@ -232,14 +231,14 @@ class GraphCache:
     # -----------------------------------------------------------------------
 
     async def init_constraints(self) -> None:
-        """Create Phase-2 constraints; fail loudly if old Phase-1 constraints are still present.
+        """Create the current constraints; fail loudly if old/stale constraints are still present.
 
         Old constraints (`etym_node_key`, `query_unique`, `concept_group_key`) must be
         removed by running `python -m app.scripts.migrate_constraints` before deploying
-        Phase-2 code against a live database.
+        the current code against a live database.
         """
         async with self._driver.session(database=self._db) as session:
-            # Detect stale Phase-1 constraints.
+            # Detect stale legacy constraints.
             result = await session.run(
                 "SHOW CONSTRAINTS YIELD name "
                 "WHERE name IN ['etym_node_key', 'query_unique', 'concept_group_key'] "
@@ -249,7 +248,7 @@ class GraphCache:
 
         if stale:
             msg = (
-                f"Stale Phase-1 constraints detected: {stale}. "
+                f"Stale legacy constraints detected: {stale}. "
                 "Run `python -m app.scripts.migrate_constraints` before starting the app."
             )
             if settings.bypass_legacy_cache:
@@ -262,7 +261,7 @@ class GraphCache:
                 await session.run(cypher)
 
     # -----------------------------------------------------------------------
-    # Phase-2 graph snapshot read/write
+    # Graph snapshot read/write
     # -----------------------------------------------------------------------
 
     async def store_graph(
@@ -273,7 +272,7 @@ class GraphCache:
         graph: GraphResponse,
         mode: str = "etymology",
     ) -> None:
-        """Persist a query-scoped graph snapshot using the Phase-2 model.
+        """Persist a query-scoped graph snapshot.
 
         Graph model:
           (:EtymNode {id})                 — canonical node, identity only
@@ -285,7 +284,7 @@ class GraphCache:
           (:EtymNode)-[:SNAP_EDGE {query_id, relation, citation,
                                    source, confidence}]->(:EtymNode)
 
-        Phase 3: the snap-node metadata, edge source/confidence and the n-ary
+        The snap-node metadata, edge source/confidence and the n-ary
         derivation events (events_json on the Query) are persisted so a cache
         hit returns byte-identical data to the originating fetch.
         """
@@ -439,7 +438,7 @@ class GraphCache:
         return _graph_from_snapshot(word, node_records, edge_records, events_json)
 
     # -----------------------------------------------------------------------
-    # Cognate detection — internal only (user-facing Cognate Family disabled until Phase 4)
+    # Cognate detection — internal only (user-facing Cognate Family currently disabled)
     # -----------------------------------------------------------------------
 
     async def shares_ancestry(
@@ -448,11 +447,11 @@ class GraphCache:
     ) -> bool:
         """Return True if the two queries share at least one canonical EtymNode.
 
-        Uses the Phase-2 HAS_SNAP_NODE membership intersection so scoping is
+        Uses the HAS_SNAP_NODE membership intersection so scoping is
         per-query and the result is never polluted by unrelated cached words.
         Only valid for snapshots at or above GRAPH_SCHEMA_VERSION.
 
-        NOTE: user-facing Cognate Family mode stays disabled until Phase 4
+        NOTE: user-facing Cognate Family mode stays disabled for now
         (sense_key = sense:none means unrelated homographs share a provisional
         canonical id, so false positives are possible).
         """
@@ -483,26 +482,25 @@ class GraphCache:
     async def get_family_v2(
         self, word: str, lang: str, source: str, mode: str = "etymology"
     ) -> FamilyResponse | None:
-        """Read the Cognate Family for a word — Phase-2 returns nothing by design.
+        """Read the Cognate Family for a word — currently returns nothing by design.
 
-        The roadmap (Phase 2b) requires the family read path to serve nothing for
-        stale/below-version data and keeps Cognate Family user-facing-disabled
-        until Phase 4. So this NEVER falls back to the legacy tree reader
-        (`self.get()` walks HAS_ROOT/DERIVED_FROM v1 data, which would re-serve the
-        polluted tree cache the v2 model exists to escape).
+        The family read path must serve nothing for stale/below-version data and
+        keeps Cognate Family user-facing-disabled for now. So this NEVER falls back
+        to the legacy tree reader (`self.get()` walks HAS_ROOT/DERIVED_FROM v1 data,
+        which would re-serve the polluted tree cache the v2 model exists to escape).
 
-        Background expansion is off during Phases 1–3 (roadmap 1e), so no v2
-        ConceptGroup / family snapshots are ever produced — the only honest answer
-        is None, and the endpoint serves 404.
+        Background expansion is currently off, so no v2 ConceptGroup / family
+        snapshots are ever produced — the only honest answer is None, and the
+        endpoint serves 404.
 
-        Phase 4 rewrites this method as a native graph-aware family renderer that
-        projects from HAS_SNAP_NODE / SNAP_EDGE snapshots (FamilyEntry will carry
-        graph data, not the legacy EtymologyResponse tree).
+        A future native graph-aware family renderer will project from
+        HAS_SNAP_NODE / SNAP_EDGE snapshots (FamilyEntry will carry graph data,
+        not the legacy EtymologyResponse tree).
         """
         return None
 
     # -----------------------------------------------------------------------
-    # Legacy tree-cache (v1 /api/etymology endpoint; kept until Phase 5 retirement)
+    # Legacy tree-cache (v1 /api/etymology endpoint; kept until retirement)
     # -----------------------------------------------------------------------
 
     async def get(self, word: str, lang: str, source: str) -> EtymologyResponse | None:
@@ -610,7 +608,7 @@ class GraphCache:
             await session.execute_write(_write)
 
     # -----------------------------------------------------------------------
-    # Expansion helpers (unchanged from Phase 1)
+    # Expansion helpers
     # -----------------------------------------------------------------------
 
     async def should_expand(self, word: str, lang: str, source: str) -> bool:

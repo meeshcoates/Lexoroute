@@ -21,30 +21,29 @@ class Settings(BaseSettings):
     mymemory_email: str | None = None
     # Atlas expansion: translate the searched word into configured languages and
     # show each language's own origin tree.
-    # DISABLED by default during Phases 1–3 (roadmap 1e): the legacy expansion
+    # Disabled by default: the legacy expansion
     # path writes no-`mode` Query/ConceptGroup nodes and synthetic label nodes,
-    # which both pollute the cache and violate the Phase-2 NODE KEY constraints
-    # (which require `mode`). Re-enabled in Phase 4 once expansion writes
-    # mode-tagged, non-synthetic results. Set ENABLE_EXPANSION=true to force on.
+    # which both pollute the cache and violate the NODE KEY constraints that
+    # require `mode`. Set ENABLE_EXPANSION=true to force on.
     enable_expansion: bool = False
-    # Phase 2/3 graph snapshot versioning.
+    # Graph snapshot versioning.
     # Bumped when the snapshot schema changes. Snapshots below this version are
     # treated as stale and ignored by get_graph / get_family.
-    #   v2 (Phase 3): snapshots now persist IPA / transliteration / gloss /
-    #   confidence / edge source / n-ary derivation events, so a cache hit
-    #   returns the same data as the originating fetch.
+    #   v2: snapshots persist IPA / transliteration / gloss / confidence /
+    #   edge source / n-ary derivation events, so a cache hit returns the same
+    #   data as the originating fetch.
     graph_schema_version: int = 2
     # Dev escape hatch: when True, skip all Neo4j graph-cache reads/writes so
     # polluted v1 data can't leak while building. Set in .env during development.
     bypass_legacy_cache: bool = False
 
     # ------------------------------------------------------------------
-    # Phase 3 — Wiktextract / kaikki local ingestion
+    # Wiktextract / kaikki local ingestion
     # ------------------------------------------------------------------
     # When True the wiktextract source (and combined merge) read from a local
     # indexed sidecar built by `app.scripts.ingest_wiktextract`. When the index
     # is missing the source degrades to empty (never hard-fails the request), so
-    # defaulting True is safe post-Phase-3: combined gains IPA/translit/gloss
+    # defaulting True is safe: combined gains IPA/translit/gloss
     # wherever the index has data, and a deploy without an index just behaves as
     # before. Set WIKTEXTRACT_ENABLED=false to force off.
     wiktextract_enabled: bool = True
@@ -60,8 +59,7 @@ class Settings(BaseSettings):
     ]
     # Proto/historical codes that ancestry chains pass THROUGH. Filtering by
     # wiktextract_langs alone would truncate chains (e.g. ملح never reaching
-    # Proto-Semitic), so these are imported too (roadmap Phase 3 ancestry-aware
-    # filtering).
+    # Proto-Semitic), so these are imported too.
     wiktextract_required_ancestor_langs: list[str] = [
         # Germanic
         "enm", "ang", "gem-pro", "gmw-pro", "gmh", "goh", "osx", "dum", "non", "got",
@@ -85,11 +83,19 @@ class Settings(BaseSettings):
     # loop forever.
     wiktextract_max_depth: int = 16
     # ------------------------------------------------------------------
-    # Phase 5 — Supabase / stories / narrator
+    # Supabase / stories / narrator
     # ------------------------------------------------------------------
     supabase_url: str | None = None
     # HS256 shared secret — fallback only; JWKS (RS256) is the default verify path.
     supabase_jwt_secret: str | None = None
+    # Secret API key (from Supabase dashboard → API keys → Secret key).
+    # Used server-side only for Storage uploads and signed URL generation.
+    supabase_secret_key: str | None = None
+    # Private Storage bucket name for pre-generated story audio.
+    # Must be set explicitly — no default to avoid accidental cross-project collisions.
+    supabase_audio_bucket: str | None = None
+    # Signed URL TTL in seconds (default: 2 hours).
+    supabase_audio_signed_url_ttl: int = 7200
     # Runtime role (app_login) — DML only, transaction pooler (port 6543).
     database_url: str | None = None
     # Migration role (owner) — DDL, session mode (port 5432).
@@ -120,8 +126,14 @@ class Settings(BaseSettings):
     story_max_output_tokens: int = 4096
     story_max_payload_nodes: int = 30
     moderation_enabled: bool = True
+    comic_text_models: list[str] = ["gpt-5.4-mini", "gpt-5.4"]
+    comic_image_models: list[str] = ["gpt-image-2", "gpt-image-1"]
+    comic_default_text_model: str = "gpt-5.4-mini"
+    comic_default_image_model: str = "gpt-image-2"
+    comic_max_panels: int = 4
+    comic_max_prompt_chars: int = 1200
 
-    # Translation Atlas (Phase 4): computed on the fly per request. A globally
+    # Translation Atlas: computed on the fly per request. A globally
     # diverse, bounded list (NOT the first-N of expand_langs, which is
     # European-heavy and dropped Farsi/Arabic/Hindi/CJK). Tune to trade breadth
     # for latency.

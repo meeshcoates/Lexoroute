@@ -1,4 +1,4 @@
-"""Phase 3 — Wiktextract ingestion + source tests.
+"""Wiktextract ingestion + source tests.
 
 The whole pipeline (record → index → source → graph) is exercised against a
 small kaikki JSONL fixture slice whose shape mirrors real Wiktextract records
@@ -45,7 +45,7 @@ def source(index_path) -> WiktextractSource:
 
 # ---------------------------------------------------------------------------
 # Field-contract — guards against upstream Wiktextract schema drift.
-# Must hold before /api/senses (Phase 4) is implemented.
+# Must hold for /api/senses to keep working.
 # ---------------------------------------------------------------------------
 
 def test_field_contract(fixture_records):
@@ -134,7 +134,7 @@ def test_index_keeps_all_etymologies(index_path):
 
 async def test_pick_entry_traces_lowest_etymology_deterministically(source):
     """With two etymologies present, the source traces #1 deterministically and
-    flags the ambiguity in diagnostics (sense disambiguation is Phase 4)."""
+    flags the ambiguity in diagnostics."""
     result = await source.fetch_edges("date", "en")
     lemmas = {n.lemma for n in result.nodes}
     assert "date-fruit" in lemmas, "etymology #1 (date-fruit) must be the traced chain"
@@ -151,7 +151,7 @@ def test_extract_entry_pulls_ipa_and_gloss(fixture_records):
 
 
 # ---------------------------------------------------------------------------
-# Source → graph: the Phase-3 verification cases.
+# Source → graph verification cases.
 # ---------------------------------------------------------------------------
 
 async def test_milh_reaches_proto_semitic_via_index(source):
@@ -240,7 +240,7 @@ async def test_stale_index_version_degrades_gracefully(index_path):
 
 
 # ---------------------------------------------------------------------------
-# Phase 4: /api/senses — sense candidates from the index for the picker.
+# /api/senses — sense candidates from the index for the picker.
 # ---------------------------------------------------------------------------
 
 async def test_list_senses_groups_by_etymology(source):
@@ -346,7 +346,7 @@ def test_normalize_lemma_is_conservative():
 
 
 # ---------------------------------------------------------------------------
-# combined + Wiktextract merge (the Phase-3 combined-merge integration).
+# combined + Wiktextract merge integration.
 # ---------------------------------------------------------------------------
 
 class _EmptySource:
@@ -358,7 +358,7 @@ class _EmptySource:
 class _WiktionaryMilh:
     """A wiktionary stub that also returns an `ar:ملح` node — a *different*
     source_entry_id than wiktextract, so it must stay a parallel node until the
-    Phase-4 rekey (it must NOT crash or silently overwrite)."""
+    cross-source rekey (it must NOT crash or silently overwrite)."""
     async def fetch_edges(self, word, lang_code):
         from app.models.etymology import RawEtymologyEdge, RawEtymologyResult
         return RawEtymologyResult(edges=[RawEtymologyEdge(
@@ -387,10 +387,10 @@ async def test_combined_includes_wiktextract_when_enabled(monkeypatch, index_pat
         assert e.source_id in node_ids and e.target_id in node_ids
 
 
-async def test_combined_keeps_cross_source_homographs_parallel(monkeypatch, index_path):
-    """wiktextract `ar:ملح` and wiktionary `ar:ملح` have different source_entry_ids,
-    so in the provisional (pre-sense) model they stay separate nodes — the merge
-    must produce a coherent graph, not crash or collapse them."""
+async def test_combined_merges_cross_source_homographs(monkeypatch, index_path):
+    """wiktextract `ar:ملح` and wiktionary `ar:ملح` share (lemma, language), so the
+    cross-source rekey merges them into one node — the merge must produce a coherent
+    graph, not crash or leave dangling edges."""
     import app.services.sources.combined as combined_mod
 
     monkeypatch.setattr(combined_mod.settings, "wiktextract_enabled", True)
@@ -401,8 +401,8 @@ async def test_combined_keeps_cross_source_homographs_parallel(monkeypatch, inde
     result = await combined_mod.CombinedSource().fetch_edges("ملح", "ar")
     graph = build_graph(result, word="ملح")
     ar_milh = [n for n in graph.nodes if n.lang_code == "ar" and n.lemma == "ملح"]
-    assert len(ar_milh) == 2, "distinct source_entry_ids → parallel nodes (Phase-4 rekey merges them)"
+    assert len(ar_milh) == 1, "same (lemma, language) → one node after cross-source rekey"
     assert any(n.lang_code == "sem-pro" for n in graph.nodes)
     node_ids = {n.id for n in graph.nodes}
-    for e in graph.edges:  # no dangling edges
+    for e in graph.edges:
         assert e.source_id in node_ids and e.target_id in node_ids

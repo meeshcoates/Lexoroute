@@ -46,7 +46,7 @@ DO $$
 DECLARE
     t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['profiles', 'stories', 'daily_usage', 'feedback'] LOOP
+    FOREACH t IN ARRAY ARRAY['profiles', 'stories', 'daily_usage', 'feedback', 'comic_books', 'story_stars'] LOOP
         EXECUTE format('REVOKE ALL ON %I FROM anon, authenticated', t);
     END LOOP;
 END$$;
@@ -63,6 +63,10 @@ ALTER TABLE daily_usage ENABLE ROW LEVEL SECURITY;
 ALTER TABLE daily_usage FORCE  ROW LEVEL SECURITY;
 ALTER TABLE feedback    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE feedback    FORCE  ROW LEVEL SECURITY;
+ALTER TABLE comic_books  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE comic_books  FORCE  ROW LEVEL SECURITY;
+ALTER TABLE story_stars  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE story_stars  FORCE  ROW LEVEL SECURITY;
 
 -- Free-tier stories that have passed moderation are public by invariant.
 -- Pending free rows may exist when moderation fails closed, but an approved
@@ -95,6 +99,12 @@ GRANT SELECT, INSERT, UPDATE ON daily_usage TO app_authenticated;
 
 -- feedback — authenticated users (RLS restricts further)
 GRANT SELECT, INSERT ON feedback TO app_authenticated;
+
+-- comic_books — private owner-only derivative artifacts
+GRANT SELECT, INSERT, DELETE ON comic_books TO app_authenticated;
+
+GRANT SELECT, INSERT, DELETE ON story_stars TO app_authenticated;
+GRANT SELECT (story_id) ON story_stars TO app_public;
 
 -- ============================================================
 -- RLS Policies
@@ -185,6 +195,61 @@ CREATE POLICY feedback_insert ON feedback
         )
     );
 
+-- ------ comic_books ------
+
+DROP POLICY IF EXISTS comic_books_owner ON comic_books;
+CREATE POLICY comic_books_owner ON comic_books
+    TO app_authenticated
+    USING      (owner_id = auth.uid())
+    WITH CHECK (owner_id = auth.uid());
+
+-- ------ story_stars ------
+
+DROP POLICY IF EXISTS story_stars_public_read ON story_stars;
+CREATE POLICY story_stars_public_read ON story_stars
+    FOR SELECT
+    TO app_public
+    USING (true);
+
+-- Authenticated users can see their own stars and count stars on visible stories.
+DROP POLICY IF EXISTS story_stars_auth_read ON story_stars;
+CREATE POLICY story_stars_auth_read ON story_stars
+    FOR SELECT
+    TO app_authenticated
+    USING (
+        user_id = auth.uid()
+        OR EXISTS (
+            SELECT 1 FROM stories s
+            WHERE s.id = story_stars.story_id
+              AND (
+                  (s.is_public = true AND s.moderation_status = 'approved')
+                  OR s.owner_id = auth.uid()
+              )
+        )
+    );
+
+-- Only star public approved stories; one row per (story, user).
+DROP POLICY IF EXISTS story_stars_insert ON story_stars;
+CREATE POLICY story_stars_insert ON story_stars
+    FOR INSERT
+    TO app_authenticated
+    WITH CHECK (
+        user_id = auth.uid()
+        AND EXISTS (
+            SELECT 1 FROM stories s
+            WHERE s.id = story_id
+              AND s.is_public = true
+              AND s.moderation_status = 'approved'
+        )
+    );
+
+-- Users can only remove their own stars.
+DROP POLICY IF EXISTS story_stars_delete ON story_stars;
+CREATE POLICY story_stars_delete ON story_stars
+    FOR DELETE
+    TO app_authenticated
+    USING (user_id = auth.uid());
+
 -- ============================================================
 -- updated_at trigger
 -- ============================================================
@@ -200,6 +265,11 @@ $$;
 DROP TRIGGER IF EXISTS stories_updated_at ON stories;
 CREATE TRIGGER stories_updated_at
     BEFORE UPDATE ON stories
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS comic_books_updated_at ON comic_books;
+CREATE TRIGGER comic_books_updated_at
+    BEFORE UPDATE ON comic_books
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- ============================================================
@@ -218,3 +288,12 @@ CREATE INDEX IF NOT EXISTS feedback_story_idx
 
 CREATE INDEX IF NOT EXISTS daily_usage_owner_day_idx
     ON daily_usage (owner_id, day, kind);
+
+CREATE INDEX IF NOT EXISTS comic_books_owner_idx
+    ON comic_books (owner_id);
+
+CREATE INDEX IF NOT EXISTS comic_books_story_idx
+    ON comic_books (story_id);
+
+CREATE INDEX IF NOT EXISTS story_stars_story_idx
+    ON story_stars (story_id);

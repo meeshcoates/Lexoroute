@@ -1,4 +1,4 @@
-"""Tests for word-case preservation (Phase 1e fix).
+"""Tests for word-case preservation.
 
 Bugs locked down:
 - router lowercased every word before passing to etymology sources, corrupting
@@ -126,9 +126,9 @@ async def test_v1_records_recent_search_via_v2(monkeypatch):
     """The v1 /api/etymology endpoint records the search on the mode-keyed v2
     Query node (record_search_v2).
 
-    Phase 3 retired the legacy tree cache (get / store / record_search), whose
-    mode-less Query writes violated the query_unique_v2 NODE KEY and silently
-    failed. /recent must keep updating via the schema-consistent v2 record.
+    The legacy tree cache (get / store / record_search) used mode-less Query
+    writes that violated the query_unique_v2 NODE KEY and silently failed.
+    /recent must keep updating via the schema-consistent v2 record.
     """
     from fastapi.testclient import TestClient
     from app.main import app
@@ -194,7 +194,7 @@ async def test_v2_records_recent_search(monkeypatch):
         ])
 
     class _FakeCache:
-        # Phase 2: v2 uses store_graph and record_search_v2 (not store/record_search).
+        # v2 uses store_graph and record_search_v2 (not store/record_search).
         async def get_graph(self, *a, **kw):
             return None  # cache miss → fall through to the source fetch
 

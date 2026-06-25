@@ -292,7 +292,7 @@ export function EtymologyMap({
 }: Props) {
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const [selectedNodes, setSelectedNodes] = useState<EtymologyNode[] | null>(null)
-  const [phase, setPhase] = useState(0)
+  const [flowProgress, setFlowProgress] = useState(0)
   const [viewState, setViewState] = useState<MapViewState>(INITIAL_VIEW)
   const containerRef = useRef<HTMLDivElement>(null)
   const isMobile = useIsMobile()
@@ -446,14 +446,14 @@ export function EtymologyMap({
     if (visibleEdges.length === 0) return
     let frame = 0
     function tick(time: number) {
-      setPhase((time % 12000) / 12000)
+      setFlowProgress((time % 12000) / 12000)
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
   }, [visibleEdges.length])
 
-  const totalProgress = phase * visibleEdges.length
+  const totalProgress = flowProgress * visibleEdges.length
   const activeEdge = visibleEdges[Math.floor(totalProgress) % visibleEdges.length]
   const edgeProgress = totalProgress % 1
   const flowPoints: FlowPoint[] = activeEdge

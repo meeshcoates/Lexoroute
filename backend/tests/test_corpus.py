@@ -1,13 +1,8 @@
-"""Phase 0 corpus — encodes known-bad cases with xfail markers.
+"""Corpus tests for known-bad cases with xfail markers.
 
 Each test represents a *real* correctness defect documented in the plan.
-Tests marked xfail(strict=True) must remain xfail until the named phase
-flips them to passing; an unexpected pass is also a failure (catches
-accidental fixes that haven't been verified end-to-end).
-
-Phase reference tags so it's easy to grep which tests a phase should flip:
-  [Phase 1f] - language registry / false-QID removal
-  [Phase 3]  - Wiktextract / no-bridging / Semitic ancestry
+Tests marked xfail(strict=True) must remain xfail until the relevant fix has
+been verified end-to-end; an unexpected pass is also a failure.
 """
 from __future__ import annotations
 
@@ -116,7 +111,7 @@ def test_wiktionary_multiple_etymology_sections_stay_distinct():
 
 
 # ---------------------------------------------------------------------------
-# [Phase 1f] Language-identity / false-QID tests
+# Language-identity / false-QID tests
 # ---------------------------------------------------------------------------
 
 def test_classical_syriac_has_own_qid():
@@ -144,25 +139,24 @@ def test_old_east_slavic_has_own_qid():
 
 
 # ---------------------------------------------------------------------------
-# [Phase 3] Semitic ancestry chain
+# Semitic ancestry chain
 # ---------------------------------------------------------------------------
 
 def test_milh_reaches_proto_semitic():
     """Arabic *ملح* must trace back to Proto-Semitic (sem-pro).
 
-    Fixed in Phase 3: sem-pro is now in the registry (Q1658554) and the parser
-    keeps every chain node instead of skipping unknown codes, so the
-    Proto-Semitic node survives.
+    sem-pro must be in the registry (Q1658554), and the parser must keep every
+    chain node instead of skipping unknown codes, so the Proto-Semitic node
+    survives.
     """
     edges = _parse_chain("ملح", "ar", _MILH_AR)
-    # sem-pro Wikidata QID is unknown — Phase 3 adds it to the registry.
     # Assert a Proto-Semitic node is present by checking lemma or node_id.
     assert any("milḥ" in e.lemma or "sem-pro" in e.node_id for e in edges), \
         "Expected a Proto-Semitic node in the chain"
 
 
 # ---------------------------------------------------------------------------
-# [Phase 3] Bridge-suppression — known existing bug
+# Bridge-suppression — known existing bug
 # ---------------------------------------------------------------------------
 
 def test_parser_does_not_bridge_over_unknown_intermediate_code():
@@ -171,8 +165,8 @@ def test_parser_does_not_bridge_over_unknown_intermediate_code():
     Old (buggy) behaviour: when B had no QID the parser's forward walk skipped B
     and assigned C as A's parent, fabricating an ancestry edge.
 
-    Fixed in Phase 3: every chain node is emitted and linked to its immediate
-    successor, so B (zxx, no QID) is kept and A's parent is B — never C.
+    Every chain node must be emitted and linked to its immediate successor, so
+    B (zxx, no QID) is kept and A's parent is B — never C.
 
     Wikitext: en → zxx(no QID) → ang(Q42365)
     Correct result: en's parent is the zxx node, not ang.

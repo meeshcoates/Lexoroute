@@ -1,9 +1,9 @@
-"""Translation Atlas — the cross-language "world map" of a word (Phase 4).
+"""Translation Atlas — the cross-language "world map" of a word.
 
 Computed ON THE FLY: translate the searched word into the configured target
 languages, fetch each translation's own etymology, and return them as family
 entries. This deliberately avoids the legacy background-expansion / ConceptGroup
-machinery (whose mode-less writes violate the Phase-2 NODE KEY constraints and
+machinery (whose mode-less writes violate the NODE KEY constraints and
 which stored synthetic label nodes as etymology). The trade-off is no
 precompute/caching — acceptable for an experimental project, and the heavy
 lifting parallelises.

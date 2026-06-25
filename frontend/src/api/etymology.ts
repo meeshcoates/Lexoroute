@@ -40,7 +40,7 @@ export async function fetchEtymologyV2(
   return res.json()
 }
 
-// Phase 4: sense candidates for the disambiguation picker. Returns 200 + an
+// Sense candidates for the disambiguation picker. Returns 200 + an
 // empty list when the word has no Wiktextract entry, so callers proceed silently.
 export async function fetchSenses(
   word: string,

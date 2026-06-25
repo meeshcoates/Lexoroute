@@ -7,7 +7,7 @@ from app.services.sources.combined import _merge_edges
 from tests.conftest import make_edge
 
 
-def test_merge_edges_keeps_distinct_source_entries_separate():
+def test_merge_edges_dedups_same_lemma_language_across_entries():
     river = make_edge(
         "bank",
         "Q1860",
@@ -47,7 +47,7 @@ def test_merge_edges_keeps_distinct_source_entries_separate():
     graph = build_graph(RawEtymologyResult(edges=merged), word="bank")
 
     bank_nodes = [node for node in graph.nodes if node.lemma == "bank"]
-    assert len(bank_nodes) == 2
+    assert len(bank_nodes) == 1
     assert len(graph.edges) == 2
 
 

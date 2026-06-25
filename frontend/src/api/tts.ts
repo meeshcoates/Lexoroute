@@ -25,6 +25,11 @@ export async function fetchTTS(
     signal,
   })
 
-  if (!res.ok) throw new Error(`TTS ${res.status}`)
+  if (!res.ok) {
+    const detail = await res.json()
+      .then((d) => typeof d.detail === 'string' ? d.detail : `TTS ${res.status}`)
+      .catch(() => `TTS ${res.status}`)
+    throw new Error(detail)
+  }
   return res.blob()
 }

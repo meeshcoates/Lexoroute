@@ -58,6 +58,8 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
   const [viewState, setViewState] = useState<MapViewState>(INITIAL_VIEW)
   const [dotPosition, setDotPosition] = useState<[number, number] | null>(null)
   const [audioError, setAudioError] = useState<string | null>(null)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const playerRef = useRef<HTMLDivElement>(null)
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const dotAnimRef = useRef<number | null>(null)
@@ -68,6 +70,24 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
 
   const total = beats.length
   const currentBeat = beats[currentIdx]
+
+  // Sync React state when the user exits fullscreen via Esc key
+  useEffect(() => {
+    function onFsChange() {
+      setIsFullscreen(!!document.fullscreenElement)
+    }
+    document.addEventListener('fullscreenchange', onFsChange)
+    return () => document.removeEventListener('fullscreenchange', onFsChange)
+  }, [])
+
+  function toggleFullscreen() {
+    if (!playerRef.current) return
+    if (!document.fullscreenElement) {
+      void playerRef.current.requestFullscreen()
+    } else {
+      void document.exitFullscreen()
+    }
+  }
 
   const stopAudio = useCallback(() => {
     ttsAbortRef.current?.abort()
@@ -125,9 +145,9 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
           if (ac.signal.aborted) return
           playBlob(blob)
         })
-        .catch(() => {
+        .catch((err: unknown) => {
           if (ac.signal.aborted) return
-          setAudioError('Audio is unavailable for this beat.')
+          setAudioError(err instanceof Error ? err.message : 'Audio is unavailable for this beat.')
           // TTS fetch failed — show beat for fallback duration before advancing
           if (onDone) timerRef.current = setTimeout(onDone, CAPTION_FALLBACK_MS)
         })
@@ -382,9 +402,16 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
   const proseText = currentBeat.narration ? currentBeat.text : null
 
   return (
-    <div className="rounded-xl overflow-hidden" style={{ border: '1px solid #2a3d39' }}>
+    <div
+      ref={playerRef}
+      className={isFullscreen ? 'flex flex-col overflow-hidden' : 'rounded-xl overflow-hidden'}
+      style={{ border: isFullscreen ? 'none' : '1px solid #2a3d39', background: '#0d1211', ...(isFullscreen ? { height: '100%' } : {}) }}
+    >
       {/* Map */}
-      <div className="relative" style={{ height: mapHeight }}>
+      <div
+        className="relative"
+        style={isFullscreen ? { flex: '1 1 auto', minHeight: 0 } : { height: mapHeight }}
+      >
         <DeckGL
           views={mapView}
           viewState={viewState}
@@ -402,6 +429,25 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
         >
           {currentIdx + 1} / {total}
         </div>
+
+        {/* Fullscreen toggle */}
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+          className="absolute top-3 left-3 w-7 h-7 flex items-center justify-center rounded-lg transition-colors"
+          style={{ background: 'rgba(5,12,10,0.72)', border: '1px solid rgba(59,175,149,0.22)', color: '#3baf95', zIndex: 10 }}
+        >
+          {isFullscreen ? (
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 1H1v3M8 1h3v3M4 11H1V8M8 11h3V8" />
+            </svg>
+          ) : (
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M1 4V1h3M8 1h3v3M11 8v3H8M4 11H1V8" />
+            </svg>
+          )}
+        </button>
 
         {/* Caption overlay — shows short narration only; capped so it never covers the whole map */}
         <div

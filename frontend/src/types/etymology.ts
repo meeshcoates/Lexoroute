@@ -8,7 +8,7 @@ export interface EtymologyNode {
   source: string
   children: EtymologyNode[]
   historical_note?: string
-  // Phase 3: lexical metadata carried through from the v2 graph (Wiktextract).
+  // Lexical metadata carried through from the v2 graph (Wiktextract).
   ipa?: string | null
   transliteration?: string | null
   gloss?: string | null
@@ -32,7 +32,7 @@ export interface FamilyResponse {
   status: 'expanding' | 'done'
 }
 
-// Phase 4: sense candidates for the disambiguation picker.
+// Sense candidates for the disambiguation picker.
 export interface SenseCandidate {
   sense_id: string
   pos: string | null
@@ -60,7 +60,7 @@ export interface RecentSearchesResponse {
   searches: RecentSearch[]
 }
 
-// Graph types (Phase 1a / v2 endpoint)
+// Graph types for the v2 endpoint.
 
 export interface GraphNode {
   id: string
@@ -71,7 +71,7 @@ export interface GraphNode {
   coordinates: [number, number] | null
   era: number | null
   source: string
-  // Phase 3: lexical metadata (populated by the Wiktextract source).
+  // Lexical metadata populated by the Wiktextract source.
   ipa: string | null
   transliteration: string | null
   gloss: string | null

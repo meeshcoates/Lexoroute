@@ -1,6 +1,6 @@
 """Local Wiktextract index — storage layer + shared parsing primitives.
 
-Phase 3. The index is a read-only on-disk sidecar (SQLite, stdlib — no extra
+The index is a read-only on-disk sidecar (SQLite, stdlib — no extra
 dependency, guaranteed on Python 3.14; the access pattern is pure keyed lookup,
 so DuckDB's columnar strengths don't apply). It is built once by
 `app.scripts.ingest_wiktextract` and read by the Wiktextract source.
@@ -54,7 +54,7 @@ EVENT_TEMPLATES: dict[str, str] = {
 def normalize_lemma(lemma: str) -> str:
     """Normalize a lemma into its lookup form.
 
-    Conservative (roadmap Principle 1): NFC + whitespace trim, strip the leading
+    Conservative: NFC + whitespace trim, strip the leading
     reconstruction `*`. NO case folding, NO diacritic folding — distinct lexemes
     must never merge. The SAME function keys the index and resolves template
     targets, so reconstructed forms (`*saltą` → `saltą`) line up.

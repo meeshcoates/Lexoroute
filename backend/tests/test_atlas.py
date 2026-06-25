@@ -1,4 +1,4 @@
-"""Phase 4 — Translation Atlas (on-the-fly cross-language family)."""
+"""Translation Atlas tests for the on-the-fly cross-language family."""
 from __future__ import annotations
 
 from app.models.etymology import RawEtymologyEdge, RawEtymologyResult

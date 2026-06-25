@@ -1,4 +1,4 @@
-"""Tests for graph_builder.py (Phase 1c).
+"""Tests for graph_builder.py.
 
 Locks down: DAG construction, canonical node identity, cycle logging,
 root_ids detection, multi-parent deduplication.

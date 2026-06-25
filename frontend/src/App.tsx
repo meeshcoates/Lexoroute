@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useMemo, useState, type ReactNode } from 'react'
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useMutation, useQueryClient } from '@tanstack/react-query'
 import { SearchBar } from './components/SearchBar'
@@ -51,6 +51,42 @@ function RequireAuth({ children }: { children: ReactNode }) {
 
 function AuthNav() {
   const { user, signOut } = useAuth()
+  const [open, setOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    if (!open) return
+    function handle(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handle)
+    return () => document.removeEventListener('mousedown', handle)
+  }, [open])
+
+  if (!user) {
+    return (
+      <nav className="flex items-center gap-2 shrink-0">
+        <Link
+          to="/gallery"
+          className="min-h-8 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors
+            bg-[#1D2925] border-[#30403A] text-[#B9C2B8] hover:text-[#F1ECE2]"
+        >
+          Gallery
+        </Link>
+        <Link
+          to="/login"
+          className="min-h-8 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors
+            bg-[#3BAF95] border-[#3BAF95] text-[#07110F] hover:brightness-110"
+        >
+          Sign in
+        </Link>
+      </nav>
+    )
+  }
+
+  // Derive initials from email for avatar
+  const initials = (user.email ?? '?').slice(0, 2).toUpperCase()
 
   return (
     <nav className="flex items-center gap-2 shrink-0">
@@ -61,34 +97,62 @@ function AuthNav() {
       >
         Gallery
       </Link>
-      {user ? (
-        <>
-          <Link
-            to="/me"
-            className="min-h-8 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors
-              bg-[#142521] border-[#2F6F63] text-[#3BAF95] hover:text-[#F1ECE2]"
-            title={user.email ?? 'Account'}
-          >
-            Account
-          </Link>
-          <button
-            type="button"
-            onClick={() => void signOut()}
-            className="min-h-8 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors
-              bg-[#1D2925] border-[#30403A] text-[#78867D] hover:text-[#B9C2B8]"
-          >
-            Sign out
-          </button>
-        </>
-      ) : (
-        <Link
-          to="/login"
-          className="min-h-8 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors
-            bg-[#3BAF95] border-[#3BAF95] text-[#07110F] hover:brightness-110"
+
+      {/* Avatar button → dropdown */}
+      <div ref={menuRef} className="relative">
+        <button
+          type="button"
+          onClick={() => setOpen(o => !o)}
+          title={user.email ?? 'Account'}
+          aria-haspopup="true"
+          aria-expanded={open}
+          className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold
+            transition-colors select-none"
+          style={{
+            background: open ? '#1e4a40' : '#142521',
+            border: `1px solid ${open ? '#3BAF95' : '#2F6F63'}`,
+            color: '#3BAF95',
+          }}
         >
-          Sign in
-        </Link>
-      )}
+          {initials}
+        </button>
+
+        {open && (
+          <div
+            className="absolute right-0 mt-1.5 w-48 rounded-xl py-1.5 z-50"
+            style={{ background: '#131e1c', border: '1px solid #2a3d39', boxShadow: '0 8px 24px rgba(0,0,0,0.55)' }}
+          >
+            {/* Email label */}
+            <div className="px-3.5 py-2 text-xs truncate" style={{ color: '#4a6e69', borderBottom: '1px solid #1e2e2a' }}>
+              {user.email}
+            </div>
+            <Link
+              to="/me"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-3.5 py-2 text-sm transition-colors hover:bg-[#1a2c27]"
+              style={{ color: '#c8e0da' }}
+            >
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                <circle cx="7" cy="4.5" r="2.5" />
+                <path d="M2 12c0-2.761 2.239-5 5-5s5 2.239 5 5" />
+              </svg>
+              Account
+            </Link>
+            <button
+              type="button"
+              onClick={() => { setOpen(false); void signOut() }}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm transition-colors hover:bg-[#1a2c27]"
+              style={{ color: '#78867D' }}
+            >
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5 2H2.5A1.5 1.5 0 0 0 1 3.5v7A1.5 1.5 0 0 0 2.5 12H5" />
+                <path d="M9 10l3-3-3-3M12 7H5" />
+              </svg>
+              Sign out
+            </button>
+          </div>
+        )}
+      </div>
     </nav>
   )
 }
@@ -103,7 +167,7 @@ function EtymologyApp() {
   const [language, setLanguage] = useState<LanguageCode>(DEFAULT_LANGUAGE)
   const [source, setSource] = useState<SourceId>('combined')
   const [sheetMode, setSheetMode] = useState<SheetMode>('collapsed')
-  // Phase 4: which etymology of a homograph to trace (null = source default, #1).
+  // Which etymology of a homograph to trace (null = source default, #1).
   const [senseId, setSenseId] = useState<string | null>(null)
   const graphQuery = useEtymologyV2(searchWord, language, source, true, senseId)
   const sensesQuery = useSenses(searchWord, language)
@@ -169,7 +233,8 @@ function EtymologyApp() {
       {/* Header */}
       <header className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-[#30403A] bg-[#121A18]/85 backdrop-blur z-10">
         <div className="max-w-2xl mx-auto flex flex-col gap-2">
-          <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2">
+          {/* Row 1: title + AuthNav always side-by-side */}
+          <div className="flex items-center justify-between gap-3 min-w-0">
             <div className="flex items-baseline gap-3 min-w-0">
               <button
                 type="button"
@@ -182,22 +247,23 @@ function EtymologyApp() {
               </button>
               <span className="hidden sm:inline text-[#78867D] text-sm truncate">trace a word through history</span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <SourceSelector
-                value={source}
-                onChange={setSource}
-                onGenerateStory={searchWord ? handleGenerateStory : undefined}
-                generatingStory={storyMutation.isPending}
-              />
-              <AuthNav />
-            </div>
+            <AuthNav />
           </div>
-          <SearchBar
-            onSearch={handleSearch}
-            language={language}
-            onLanguageChange={setLanguage}
-            loading={isLoading}
-          />
+          {/* Row 2: source selector + search bar */}
+          <div className="flex flex-col gap-2">
+            <SourceSelector
+              value={source}
+              onChange={setSource}
+              onGenerateStory={searchWord ? handleGenerateStory : undefined}
+              generatingStory={storyMutation.isPending}
+            />
+            <SearchBar
+              onSearch={handleSearch}
+              language={language}
+              onLanguageChange={setLanguage}
+              loading={isLoading}
+            />
+          </div>
         </div>
       </header>
 
@@ -230,7 +296,7 @@ function EtymologyApp() {
         </div>
       )}
 
-      {/* Language expansion progress — Cognate Family is disabled until Phase 4 */}
+      {/* Language expansion progress */}
       {COGNATE_FAMILY_ENABLED && (
         <ExpansionStatus
           hasData={!!data}

@@ -274,7 +274,9 @@ Lexoroute/
 
 **Combined** — runs both sources concurrently, merges by normalising lemmas, and deduplicates nodes.
 
-**AI (LLM)** — uses OpenAI structured output to generate an etymological tree constrained to the app's known language set. Each node includes a vivid historical note; the response includes a one-sentence word-journey story. Input is sanitised and capped at 50 characters. Requires `OPENAI_API_KEY` in `.env`. Rate-limited to 5 requests/minute per IP. AI output is clearly labelled in the UI and may be inaccurate — verify with primary sources.
+**Wiktextract** — resolves etymology chains from a local Wiktextract index, with phonetics and broader language coverage.
+
+The legacy ungrounded `source=llm` path (which let a model invent the whole tree) has been retired — `GET /api/etymology?source=llm` now returns `410`. AI is now used only to *narrate* an already-sourced chain via the authenticated `POST /api/stories` endpoint; the model writes the prose, never the facts, and every beat cites a real etymology step.
 
 ---
 

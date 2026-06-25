@@ -1,4 +1,4 @@
-"""Grounded story narrator — Phase 2.
+"""Grounded story narrator.
 
 Takes a verified v2 GraphResponse and narrates the etymology chain as
 an ordered sequence of beats (one per traversed edge, root → target).
@@ -62,7 +62,10 @@ class PayloadStep:
             "citation": self.citation,
             "text": text,
             "narration": narration,
-            "audio_url": None,   # populated later if audio is pre-generated for gallery
+            # audio_path: set after upload (storage object path, never a URL)
+            # audio_url:  minted at serve time from audio_path via signed URL
+            "audio_path": None,
+            "audio_url": None,
             "lemma": self.lemma,
             "language": self.language,
             "coordinates": list(self.coordinates) if self.coordinates else None,

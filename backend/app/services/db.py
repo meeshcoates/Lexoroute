@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 _engine = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 
-_APP_TABLES = ["profiles", "stories", "daily_usage", "feedback"]
+_APP_TABLES = ["profiles", "stories", "daily_usage", "feedback", "comic_books", "story_stars"]
 
 
 def _build_engine():

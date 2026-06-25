@@ -36,7 +36,7 @@ export function useEtymologyV2(
   })
 }
 
-// Phase 4: sense candidates for the picker. Single fetch (no retry storm); an
+// Sense candidates for the picker. Single fetch (no retry storm); an
 // empty result simply means "no picker" (word absent from the Wiktextract index).
 export function useSenses(
   word: string | null,

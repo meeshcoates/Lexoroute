@@ -119,13 +119,13 @@ async def etymology_v2(
     cache = get_graph_cache(request)
     graph: GraphResponse | None = None
 
-    # Phase 4: a sense-specific trace (?sense=) bypasses the cache. The query
+    # A sense-specific trace (?sense=) bypasses the cache. The query
     # snapshot is keyed by (word, lang, source, mode) with no sense dimension yet,
     # so caching distinct senses under one key would cross-pollute. Fetch fresh
     # instead; full sense-keyed caching arrives with sense-based identity.
     use_cache = cache is not None and sense is None
 
-    # Phase-2: serve from the query-scoped snapshot on a hit.
+    # Serve from the query-scoped snapshot on a hit.
     # The v2 endpoint NEVER reads the old tree cache (avoid serving polluted data).
     if use_cache:
         try:
@@ -161,7 +161,7 @@ async def etymology_v2(
     # Side effects that must fire on BOTH cache hit and miss (mirrors v1):
     #   - record the search so /recent stays correct even when served from cache
     #   - re-trigger expansion when should_expand flags stale logic
-    #     (gated by enable_expansion — off during Phases 1–3 per roadmap 1e)
+    #     (gated by enable_expansion — off by default)
     if cache:
         try:
             await cache.record_search_v2(clean_word, lang, source)
@@ -212,7 +212,7 @@ async def etymology_family(
     lang: str = Query(default="en", min_length=2, max_length=10),
     source: str = Query(default="combined", pattern="^(combined|wikidata|wiktionary|wiktextract)$"),
 ) -> FamilyResponse:
-    # Phase 4: the Translation Atlas is computed on the fly (translate → trace
+    # The Translation Atlas is computed on the fly (translate → trace
     # each language), not read from the legacy ConceptGroup cache. Returns 200
     # with a (possibly empty) atlas; never 404, so the frontend doesn't retry.
     translator = _get_translator(request)
@@ -234,7 +234,7 @@ async def senses(
     word: str = Query(..., min_length=1, max_length=100),
     lang: str = Query(default="en", min_length=2, max_length=10),
 ) -> SensesResponse:
-    """Phase 4: sense candidates for the interactive disambiguation picker.
+    """Sense candidates for the interactive disambiguation picker.
 
     Sourced from the Wiktextract index. Returns an empty list (200, not 404) when
     the word has no index entry, so the frontend can proceed to trace silently —

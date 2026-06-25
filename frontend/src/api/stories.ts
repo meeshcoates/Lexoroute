@@ -7,6 +7,8 @@ export interface StoryPublic {
   beats: unknown[] | null
   prose: string | null
   created_at: string
+  star_count: number
+  user_has_starred: boolean
 }
 
 export interface StoryOwner extends StoryPublic {
@@ -38,6 +40,12 @@ function authHeaders(token: string | null, byoKey?: string | null): HeadersInit 
   return h
 }
 
+async function errorDetail(res: Response, fallback: string): Promise<string> {
+  return res.json()
+    .then((d) => typeof d.detail === 'string' ? d.detail : fallback)
+    .catch(() => fallback)
+}
+
 export interface StoryCreateRequest {
   word: string
   lang: string
@@ -60,24 +68,51 @@ export async function generateStory(
   if (res.status === 404) throw new Error(`No etymology found for "${body.word}"`)
   if (res.status === 408) throw new Error('Etymology source timed out')
   if (res.status === 422) {
-    const detail = await res.json().then((d) => d.detail).catch(() => 'Validation error')
-    throw new Error(typeof detail === 'string' ? detail : 'Validation error')
+    throw new Error(await errorDetail(res, 'Validation error'))
   }
   if (res.status === 429) {
-    const detail = await res.json().then((d) => d.detail).catch(() => 'Daily limit reached')
-    throw new Error(typeof detail === 'string' ? detail : 'Daily limit reached')
+    throw new Error(await errorDetail(res, 'Daily limit reached'))
   }
-  if (!res.ok) throw new Error(`Story generation failed: ${res.status}`)
+  if (!res.ok) throw new Error(await errorDetail(res, `Story generation failed: ${res.status}`))
   return res.json()
 }
 
 export async function fetchGallery(
   limit = 20,
   offset = 0,
+  sort_by: 'newest' | 'stars' = 'newest',
+  token: string | null = null,
 ): Promise<StoryPublic[]> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  const res = await fetch(`/api/gallery?${params}`)
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset), sort_by })
+  const res = await fetch(`/api/gallery?${params}`, { headers: authHeaders(token) })
   if (!res.ok) throw new Error(`Gallery error: ${res.status}`)
+  return res.json()
+}
+
+export async function starStory(id: string, token: string): Promise<void> {
+  const res = await fetch(`/api/stories/${id}/star`, {
+    method: 'POST',
+    headers: authHeaders(token),
+  })
+  if (!res.ok && res.status !== 204) throw new Error(`Star error: ${res.status}`)
+}
+
+export async function unstarStory(id: string, token: string): Promise<void> {
+  const res = await fetch(`/api/stories/${id}/star`, {
+    method: 'DELETE',
+    headers: authHeaders(token),
+  })
+  if (!res.ok && res.status !== 204) throw new Error(`Unstar error: ${res.status}`)
+}
+
+export async function fetchMyStoriesForGallery(
+  token: string,
+  limit = 50,
+  offset = 0,
+): Promise<StoryOwner[]> {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+  const res = await fetch(`/api/stories/me/gallery?${params}`, { headers: authHeaders(token) })
+  if (!res.ok) throw new Error(`Stories error: ${res.status}`)
   return res.json()
 }
 
@@ -125,6 +160,64 @@ export async function updateStoryVisibility(
     throw new Error(typeof detail === 'string' ? detail : 'Story update failed')
   }
   if (!res.ok) throw new Error(`Story update error: ${res.status}`)
+  return res.json()
+}
+
+export interface ComicPanel {
+  panel_id: string
+  beat_step_ids: string[]
+  caption: string
+  narration: string | null
+  image_prompt: string
+  image_data_url: string | null
+  citation_refs: Array<{
+    step_id: string
+    lemma?: string | null
+    language?: string | null
+    era?: number | null
+    relation?: string | null
+    citation?: string | null
+  }>
+  safety_status: string
+}
+
+export interface ComicBook {
+  id: string
+  story_id: string
+  owner_id: string
+  tier: string
+  model_text: string
+  model_image: string
+  style: string
+  status: string
+  panels: ComicPanel[]
+  coverage: Record<string, unknown> | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ComicCreateRequest {
+  style: 'illuminated' | 'noir' | 'woodcut' | 'ligne_claire'
+  panel_count: number
+}
+
+export async function createComic(
+  storyId: string,
+  body: ComicCreateRequest,
+  token: string,
+  byoKey: string,
+): Promise<ComicBook> {
+  const res = await fetch(`/api/stories/${storyId}/comic`, {
+    method: 'POST',
+    headers: { ...authHeaders(token, byoKey), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (res.status === 402) throw new Error('Add your OpenAI API key on the account page first.')
+  if (res.status === 422) {
+    const detail = await res.json().then((d) => d.detail).catch(() => 'Comic generation failed')
+    throw new Error(typeof detail === 'string' ? detail : 'Comic generation failed')
+  }
+  if (!res.ok) throw new Error(`Comic generation failed: ${res.status}`)
   return res.json()
 }
 

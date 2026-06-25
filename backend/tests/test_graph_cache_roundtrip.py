@@ -1,4 +1,4 @@
-"""Live store_graph → get_graph round-trip (Phase-3 persistence regression guard).
+"""Live store_graph → get_graph round-trip persistence regression guard.
 
 SKIPPED unless a real Neo4j is configured and not bypassed — matching the repo's
 choice to omit live tests where no database is reachable (e.g. CI). It runs
@@ -8,7 +8,7 @@ Why it exists: finding #1's bug — get_graph read a relationship via
 `result.data()`, which materializes a rel as a tuple and DROPS its properties —
 sat dormant behind 100 green unit tests because there was ZERO live coverage of
 the store→read path. This test exercises the real Cypher glue (the
-`properties(sn)` read) and every Phase-3 field, so a regression is caught.
+`properties(sn)` read) and every graph metadata field, so a regression is caught.
 
 The fixture data is synthetic and clearly namespaced (`__rt_selftest__`) so it
 can never collide with a real cached word, and it is purged in a finally block.
@@ -82,7 +82,7 @@ async def _purge(cache) -> None:
 
 
 @pytest.mark.asyncio
-async def test_store_get_roundtrip_preserves_phase3_fields():
+async def test_store_get_roundtrip_preserves_graph_metadata_fields():
     from app.services.graph_cache import GraphCache
 
     cache = GraphCache(
