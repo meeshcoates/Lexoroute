@@ -94,6 +94,36 @@ GRANT SELECT (id, word, lang, source, title, beats, prose, created_at)
 ALTER TABLE daily_usage
     ADD COLUMN IF NOT EXISTS kind VARCHAR(20) NOT NULL DEFAULT 'story';
 
+-- Older deployments created daily_usage with PRIMARY KEY (owner_id, day).
+-- The quota upsert now targets (owner_id, day, kind), so repair the primary key
+-- in-place; create_all() cannot alter constraints on existing tables.
+DO $$
+DECLARE
+    pk_name text;
+    pk_cols text[];
+BEGIN
+    SELECT c.conname, array_agg(a.attname ORDER BY key_cols.ordinality)
+      INTO pk_name, pk_cols
+      FROM pg_constraint c
+      JOIN unnest(c.conkey) WITH ORDINALITY AS key_cols(attnum, ordinality)
+        ON true
+      JOIN pg_attribute a
+        ON a.attrelid = c.conrelid
+       AND a.attnum = key_cols.attnum
+     WHERE c.conrelid = 'daily_usage'::regclass
+       AND c.contype = 'p'
+     GROUP BY c.conname;
+
+    IF pk_name IS NULL THEN
+        ALTER TABLE daily_usage
+            ADD CONSTRAINT daily_usage_pkey PRIMARY KEY (owner_id, day, kind);
+    ELSIF pk_cols <> ARRAY['owner_id', 'day', 'kind'] THEN
+        EXECUTE format('ALTER TABLE daily_usage DROP CONSTRAINT %I', pk_name);
+        ALTER TABLE daily_usage
+            ADD CONSTRAINT daily_usage_pkey PRIMARY KEY (owner_id, day, kind);
+    END IF;
+END$$;
+
 -- daily_usage — authenticated owner only (INSERT + UPDATE + SELECT needed for atomic upsert)
 GRANT SELECT, INSERT, UPDATE ON daily_usage TO app_authenticated;
 
@@ -286,8 +316,7 @@ CREATE INDEX IF NOT EXISTS stories_gallery_idx
 CREATE INDEX IF NOT EXISTS feedback_story_idx
     ON feedback (story_id);
 
-CREATE INDEX IF NOT EXISTS daily_usage_owner_day_idx
-    ON daily_usage (owner_id, day, kind);
+DROP INDEX IF EXISTS daily_usage_owner_day_idx;
 
 CREATE INDEX IF NOT EXISTS comic_books_owner_idx
     ON comic_books (owner_id);

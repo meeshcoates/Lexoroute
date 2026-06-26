@@ -98,6 +98,30 @@ async def verify_db_security() -> None:
                 "Run: python -m app.scripts.provision  (see backend/db/bootstrap.sql)"
             )
 
+        daily_usage_quota_key = (await conn.execute(
+            text(
+                """
+                SELECT count(*)
+                FROM pg_constraint c
+                WHERE c.conrelid = 'daily_usage'::regclass
+                  AND c.contype IN ('p', 'u')
+                  AND c.conkey = ARRAY[
+                      (SELECT attnum FROM pg_attribute
+                       WHERE attrelid = 'daily_usage'::regclass AND attname = 'owner_id'),
+                      (SELECT attnum FROM pg_attribute
+                       WHERE attrelid = 'daily_usage'::regclass AND attname = 'day'),
+                      (SELECT attnum FROM pg_attribute
+                       WHERE attrelid = 'daily_usage'::regclass AND attname = 'kind')
+                  ]::smallint[]
+                """
+            )
+        )).scalar()
+        if not daily_usage_quota_key:
+            raise RuntimeError(
+                "daily_usage is missing a unique constraint on (owner_id, day, kind). "
+                "Run: python -m app.scripts.provision  (see backend/db/bootstrap.sql)"
+            )
+
         # Check Supabase built-in roles have no grants on app tables.
         for table in _APP_TABLES:
             result = (await conn.execute(
