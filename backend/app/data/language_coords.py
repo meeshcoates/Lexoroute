@@ -74,6 +74,8 @@ LANGUAGE_COORDS: dict[str, LanguageInfo] = {
     # Atlas languages — modern, regionally diverse
     "Q9035":   LanguageInfo("Danish", 55.7, 12.6, 1200),
     "Q9043":   LanguageInfo("Norwegian", 59.9, 10.7, 1200),
+    "Q25167":  LanguageInfo("Norwegian Bokmål", 59.9, 10.7, 1200),
+    "Q9996":   LanguageInfo("Norwegian Nynorsk", 59.9, 10.7, 1200),
     "Q9056":   LanguageInfo("Czech", 50.1, 14.4, 1100),
     "Q9067":   LanguageInfo("Hungarian", 47.5, 19.0, 1000),
     "Q7838":   LanguageInfo("Swahili", -6.8, 39.3, 1500),
