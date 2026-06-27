@@ -133,10 +133,20 @@ function StoryCard({ item, showOwnerBadge, token }: { item: GalleryItem; showOwn
           {story.prose.slice(0, 200)}{story.prose.length > 200 ? '…' : ''}
         </p>
       )}
-      <div className="mt-3 flex items-center justify-between">
-        <p className="text-xs" style={{ color: '#4a6e69' }}>
-          {new Date(story.created_at).toLocaleDateString()}
-        </p>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <p className="text-xs" style={{ color: '#4a6e69' }}>
+            {new Date(story.created_at).toLocaleDateString()}
+          </p>
+          <Link
+            to={`/app?word=${encodeURIComponent(story.word)}`}
+            onClick={e => e.stopPropagation()}
+            className="text-xs transition-colors hover:opacity-100"
+            style={{ color: '#3d5049' }}
+          >
+            Trace →
+          </Link>
+        </div>
         {isPublicApproved && (
           <StarButton
             storyId={story.id}

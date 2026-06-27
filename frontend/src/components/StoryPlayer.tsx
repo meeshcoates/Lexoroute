@@ -58,6 +58,7 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
   const [viewState, setViewState] = useState<MapViewState>(INITIAL_VIEW)
   const [dotPosition, setDotPosition] = useState<[number, number] | null>(null)
   const [audioError, setAudioError] = useState<string | null>(null)
+  const [isAudioLoading, setIsAudioLoading] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const playerRef = useRef<HTMLDivElement>(null)
 
@@ -95,23 +96,23 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
     ttsAbortRef.current?.abort()
     ttsAbortRef.current = null
     if (audioRef.current) {
+      audioRef.current.oncanplay = null
       audioRef.current.onended = null
       audioRef.current.onerror = null
       audioRef.current.pause()
       if (audioRef.current.src.startsWith('blob:')) URL.revokeObjectURL(audioRef.current.src)
       audioRef.current = null
     }
+    setIsAudioLoading(false)
   }, [])
 
   const clearAudioError = useCallback(() => setAudioError(null), [])
 
-  // speakBeat: play audio for a beat and call onDone when it finishes (or falls back).
-  // Advancement is driven by audio completion — not a fixed timer.
-  // Falls back to CAPTION_FALLBACK_MS timer if TTS is unavailable.
   const speakBeat = useCallback((beat: StoryBeat, onDone?: () => void) => {
     stopAudio()
     const runId = playbackRunRef.current
     clearAudioError()
+    setIsAudioLoading(true)
 
     function isCurrentRun() {
       return playbackRunRef.current === runId
@@ -136,19 +137,21 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
         if (audioRef.current === audio) audioRef.current = null
         if (isCurrentRun() && !ttsAbortRef.current?.signal.aborted) scheduleAdvance()
       }
+      audio.oncanplay = () => { if (isCurrentRun()) setIsAudioLoading(false) }
       audio.onended = handleEnd
       audio.onerror = handleEnd
       void audio.play().catch(() => {
         if (!isCurrentRun()) return
+        setIsAudioLoading(false)
         setAudioError('Audio playback was blocked. Click play again to retry.')
         handleEnd()
       })
     }
 
     function playOnDemandTTS() {
-      // On-demand TTS: prefer narration (short, spoken-word), fall back to display text
       const ttsText = beat.narration || [beat.lemma, beat.text].filter(Boolean).join('. ')
       if (!ttsText) {
+        setIsAudioLoading(false)
         if (onDone && isCurrentRun()) {
           timerRef.current = setTimeout(() => {
             timerRef.current = null
@@ -168,8 +171,8 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
         })
         .catch((err: unknown) => {
           if (ac.signal.aborted || !isCurrentRun()) return
+          setIsAudioLoading(false)
           setAudioError(err instanceof Error ? err.message : 'Audio is unavailable for this beat.')
-          // TTS fetch failed — show beat for fallback duration before advancing
           if (onDone) {
             timerRef.current = setTimeout(() => {
               timerRef.current = null
@@ -179,10 +182,10 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
         })
     }
 
-    // Prefer pre-generated audio URL (gallery stories — zero TTS cost)
     if (beat.audio_url) {
       const audio = new Audio(beat.audio_url)
       audioRef.current = audio
+      audio.oncanplay = () => { if (isCurrentRun()) setIsAudioLoading(false) }
       audio.onended = () => {
         if (!isCurrentRun()) return
         if (audioRef.current === audio) audioRef.current = null
@@ -190,13 +193,25 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
       }
       audio.onerror = () => {
         if (!isCurrentRun()) return
-        if (audioRef.current === audio) audioRef.current = null
-        // Pre-gen audio failed; fall through to on-demand TTS
+        setIsAudioLoading(false)
+        if (audioRef.current === audio) {
+          audio.oncanplay = null
+          audio.onended = null
+          audio.onerror = null
+          audioRef.current = null
+        }
         playOnDemandTTS()
       }
       void audio.play().catch(() => {
         if (!isCurrentRun()) return
-        if (audioRef.current === audio) audioRef.current = null
+        setIsAudioLoading(false)
+        if (audioRef.current === audio) {
+          audio.oncanplay = null
+          audio.onended = null
+          audio.onerror = null
+          audio.pause()
+          audioRef.current = null
+        }
         playOnDemandTTS()
       })
       return
@@ -564,13 +579,16 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
         <button
           onClick={handlePlay}
           title={isPlaying ? 'Pause' : 'Play'}
-          className="w-9 h-9 flex items-center justify-center rounded-md transition-colors"
+          className="relative w-9 h-9 flex items-center justify-center rounded-md transition-colors"
           style={{
             background: 'rgba(59,175,149,0.18)',
             border: '1px solid rgba(59,175,149,0.45)',
             color: '#3baf95',
           }}
         >
+          {isAudioLoading && (
+            <span className="absolute inset-0 rounded-md border-2 border-[#3BAF95] border-t-transparent animate-spin" style={{ margin: 3 }} />
+          )}
           {isPlaying ? (
             <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
               <rect x="1" y="1" width="4" height="10" rx="1" />

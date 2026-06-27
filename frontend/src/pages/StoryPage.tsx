@@ -1,10 +1,20 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAccessToken, useAuth } from '../auth/useAuth'
 import { createComic, fetchStory, starStory, unstarStory, type ComicBook, type StoryOwner, type StoryPublic } from '../api/stories'
 import { StoryPlayer, type StoryBeat } from '../components/StoryPlayer'
 import { MarkdownText } from '../components/MarkdownText'
+
+function GenerationProgress({ label, elapsed }: { label: string; elapsed: number }) {
+  return (
+    <div className="flex items-center gap-3 py-3 px-4 rounded-xl text-sm" style={{ background: '#111a18', border: '1px solid #263a35', color: '#6f918a' }}>
+      <div className="w-4 h-4 border-2 border-[#3BAF95] border-t-transparent rounded-full animate-spin shrink-0" />
+      <span>{label}</span>
+      <span className="ml-auto tabular-nums text-xs" style={{ color: '#3d5049' }}>{elapsed}s</span>
+    </div>
+  )
+}
 
 function isOwnerStory(s: StoryOwner | StoryPublic): s is StoryOwner {
   return 'owner_id' in s
@@ -17,6 +27,8 @@ export function StoryPage() {
   const [comicStyle, setComicStyle] = useState<'illuminated' | 'noir' | 'woodcut' | 'ligne_claire'>('illuminated')
   const [panelCount, setPanelCount] = useState(4)
   const [comic, setComic] = useState<ComicBook | null>(null)
+  const [comicElapsed, setComicElapsed] = useState(0)
+  const comicTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const queryClient = useQueryClient()
 
   const { data: story, isLoading, error } = useQuery({
@@ -27,8 +39,17 @@ export function StoryPage() {
 
   const comicMutation = useMutation({
     mutationFn: () => createComic(id!, { style: comicStyle, panel_count: panelCount }, token!, byoKey!),
+    onMutate: () => {
+      setComicElapsed(0)
+      comicTimerRef.current = setInterval(() => setComicElapsed(s => s + 1), 1000)
+    },
+    onSettled: () => {
+      if (comicTimerRef.current) clearInterval(comicTimerRef.current)
+    },
     onSuccess: setComic,
   })
+
+  useEffect(() => () => { if (comicTimerRef.current) clearInterval(comicTimerRef.current) }, [])
 
   const isPublicApproved = story && 'is_public' in story
     ? (story as StoryOwner).is_public && (story as StoryOwner).moderation_status === 'approved'
@@ -60,9 +81,15 @@ export function StoryPage() {
             <Link to="/gallery" className="text-sm" style={{ color: '#3baf95' }}>
               ← Gallery
             </Link>
-            <Link to="/" className="text-sm" style={{ color: '#7a9e98' }}>
-              Map
-            </Link>
+            {story && (
+              <Link
+                to={`/app?word=${encodeURIComponent(story.word)}`}
+                className="text-sm px-3 py-1.5 rounded-lg transition-colors"
+                style={{ background: '#1D2925', border: '1px solid #30403A', color: '#B9C2B8' }}
+              >
+                Trace "{story.word}"
+              </Link>
+            )}
           </div>
           {token && (
             <Link to="/me" className="text-sm" style={{ color: '#7a9e98' }}>
@@ -132,12 +159,8 @@ export function StoryPage() {
               </div>
             )}
 
-            {story.beats && story.beats.length > 0 && (
-              <StoryPlayer beats={story.beats as StoryBeat[]} />
-            )}
-
             {isOwnerStory(story) && (
-              <div className="mt-6 pt-6 space-y-6" style={{ borderTop: '1px solid #2a3d39' }}>
+              <div className="mb-6 space-y-4">
                 <div className="flex gap-4 text-xs" style={{ color: '#4a6e69' }}>
                   <span>Tier: {story.tier}</span>
                   {story.model && <span>Model: {story.model}</span>}
@@ -186,11 +209,16 @@ export function StoryPage() {
                         style={{ background: '#d7c39a', color: '#0d1211' }}
                         title={!byoKey ? 'Add a BYO key on the account page' : undefined}
                       >
-                        {comicMutation.isPending ? 'Creating...' : 'Create comic'}
+                        {comicMutation.isPending ? 'Generating…' : comic ? 'Regenerate' : 'Create comic'}
                       </button>
                     </div>
                   </div>
-                  {!byoKey && (
+                  {comicMutation.isPending && (
+                    <div className="mt-4">
+                      <GenerationProgress label="Generating comic panels… this takes 30–60 seconds" elapsed={comicElapsed} />
+                    </div>
+                  )}
+                  {!byoKey && !comicMutation.isPending && (
                     <p className="mt-3 text-xs" style={{ color: '#8d6f51' }}>
                       Add a power-user key on the{' '}
                       <Link to="/me" style={{ color: '#a08a50', textDecoration: 'underline' }}>
@@ -207,6 +235,10 @@ export function StoryPage() {
                 </section>
                 {comic && <ComicReader comic={comic} storyTitle={story.title ?? story.word} />}
               </div>
+            )}
+
+            {story.beats && story.beats.length > 0 && (
+              <StoryPlayer beats={story.beats as StoryBeat[]} />
             )}
           </>
         )}

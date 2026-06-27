@@ -191,14 +191,26 @@ function EtymologyApp() {
   const resultLanguageCount = graphData ? countGraphLanguages(graphData) : 0
   const resultRootLanguage = graphData ? graphRootLanguage(graphData) : undefined
 
+  const [storyElapsed, setStoryElapsed] = useState(0)
+  const storyTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
   const storyMutation = useMutation({
     mutationFn: (word: string) => generateStory(
       { word, lang: language, source, sense: senseId },
       token!,
       byoKey,
     ),
+    onMutate: () => {
+      setStoryElapsed(0)
+      storyTimerRef.current = setInterval(() => setStoryElapsed(s => s + 1), 1000)
+    },
+    onSettled: () => {
+      if (storyTimerRef.current) clearInterval(storyTimerRef.current)
+    },
     onSuccess: (story) => navigate(`/story/${story.id}`),
   })
+
+  useEffect(() => () => { if (storyTimerRef.current) clearInterval(storyTimerRef.current) }, [])
 
   function handleGenerateStory() {
     if (!searchWord) return
@@ -306,8 +318,8 @@ function EtymologyApp() {
                   hover:bg-[#251D40] hover:border-[#7C5CBF] enabled:hover:text-[#C8B0F0]"
               >
                 <span className="text-[11px] leading-none">{storyMutation.isPending ? '…' : '✦'}</span>
-                <span className="hidden sm:inline">{storyMutation.isPending ? 'Generating…' : 'Generate Story'}</span>
-                <span className="sm:hidden">{storyMutation.isPending ? '…' : 'Story'}</span>
+                <span className="hidden sm:inline">{storyMutation.isPending ? `Generating… ${storyElapsed}s` : 'Generate Story'}</span>
+                <span className="sm:hidden">{storyMutation.isPending ? `${storyElapsed}s` : 'Story'}</span>
               </button>
             </div>
           )}

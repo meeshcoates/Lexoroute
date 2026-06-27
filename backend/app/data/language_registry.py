@@ -79,6 +79,7 @@ LANGUAGE_REGISTRY: dict[str, LanguageEntry] = {
     # Historical — Iranian
     "peo":     LanguageEntry("Old Persian",         qid="Q9168",      lat=32.0,  lng=53.0,  era=-500),
     "pal":     LanguageEntry("Middle Persian",      qid="Q56452",     lat=32.0,  lng=53.0,  era=300),
+    "fa-cls":  LanguageEntry("Classical Persian",   qid="Q58606",     lat=35.7,  lng=51.4,  era=800),
     # Bactrian: verified Q756651 (not Q9129 Persian)
     "xbc":     LanguageEntry("Bactrian",            qid="Q756651",    lat=36.0,  lng=67.0,  era=-200),
     # Historical — Slavic
