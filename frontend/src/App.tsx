@@ -1,5 +1,5 @@
 import { useEffect, useRef, useMemo, useState, type ReactNode } from 'react'
-import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useMutation, useQueryClient } from '@tanstack/react-query'
 import { SearchBar } from './components/SearchBar'
 import { EtymologyMap } from './components/EtymologyMap'
@@ -21,6 +21,7 @@ import { LoginPanel } from './components/auth/LoginPanel'
 import { Gallery } from './pages/Gallery'
 import { UserPage } from './pages/UserPage'
 import { StoryPage } from './pages/StoryPage'
+import { Landing } from './pages/Landing'
 
 const queryClient = new QueryClient()
 
@@ -160,10 +161,11 @@ function AuthNav() {
 function EtymologyApp() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuth()
   const token = useAccessToken()
   const byoKey = useAuth((s) => s.byo_key)
-  const [searchWord, setSearchWord] = useState<string | null>(null)
+  const [searchWord, setSearchWord] = useState<string | null>(() => searchParams.get('word')?.trim() || null)
   const [language, setLanguage] = useState<LanguageCode>(DEFAULT_LANGUAGE)
   const [source, setSource] = useState<SourceId>('combined')
   const [sheetMode, setSheetMode] = useState<SheetMode>('collapsed')
@@ -216,6 +218,14 @@ function EtymologyApp() {
     setSenseId(null)
     setSearchWord(word)
   }
+
+  // The initial ?word= (e.g. arriving from the landing page) seeds searchWord
+  // above; strip it from the URL once so a refresh doesn't re-pin it.
+  useEffect(() => {
+    if (!searchParams.has('word')) return
+    searchParams.delete('word')
+    setSearchParams(searchParams, { replace: true })
+  }, [searchParams, setSearchParams])
 
   function handleHome() {
     setSheetMode('collapsed')
@@ -443,13 +453,25 @@ function LoginRoute() {
   )
 }
 
+function LandingRoute() {
+  const { user, loading } = useAuth()
+  if (loading) return <RouteLoading />
+  if (user) return <Navigate to="/app" replace />
+  return (
+    <RoutedPage>
+      <Landing />
+    </RoutedPage>
+  )
+}
+
 function AppRoutes() {
   useAuthInit()
 
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<EtymologyApp />} />
+        <Route path="/" element={<LandingRoute />} />
+        <Route path="/app" element={<EtymologyApp />} />
         <Route path="/login" element={<LoginRoute />} />
         <Route
           path="/me"
@@ -477,7 +499,7 @@ function AppRoutes() {
             </RoutedPage>
           }
         />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to="/app" replace />} />
       </Routes>
     </BrowserRouter>
   )

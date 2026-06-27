@@ -66,6 +66,7 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
   const prevPosRef = useRef<[number, number] | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const ttsAbortRef = useRef<AbortController | null>(null)
+  const playbackRunRef = useRef(0)
   const mapView = useMemo(() => new MapView({ repeat: true }), [])
 
   const total = beats.length
@@ -90,9 +91,12 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
   }
 
   const stopAudio = useCallback(() => {
+    playbackRunRef.current += 1
     ttsAbortRef.current?.abort()
     ttsAbortRef.current = null
     if (audioRef.current) {
+      audioRef.current.onended = null
+      audioRef.current.onerror = null
       audioRef.current.pause()
       if (audioRef.current.src.startsWith('blob:')) URL.revokeObjectURL(audioRef.current.src)
       audioRef.current = null
@@ -106,24 +110,36 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
   // Falls back to CAPTION_FALLBACK_MS timer if TTS is unavailable.
   const speakBeat = useCallback((beat: StoryBeat, onDone?: () => void) => {
     stopAudio()
+    const runId = playbackRunRef.current
     clearAudioError()
 
+    function isCurrentRun() {
+      return playbackRunRef.current === runId
+    }
+
     function scheduleAdvance() {
-      if (onDone) timerRef.current = setTimeout(onDone, POST_AUDIO_PAUSE_MS)
+      if (!onDone || !isCurrentRun()) return
+      if (timerRef.current !== null) clearTimeout(timerRef.current)
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null
+        if (isCurrentRun()) onDone()
+      }, POST_AUDIO_PAUSE_MS)
     }
 
     function playBlob(blob: Blob) {
+      if (!isCurrentRun()) return
       const url = URL.createObjectURL(blob)
       const audio = new Audio(url)
       audioRef.current = audio
       const handleEnd = () => {
         URL.revokeObjectURL(url)
-        audioRef.current = null
-        if (!ttsAbortRef.current?.signal.aborted) scheduleAdvance()
+        if (audioRef.current === audio) audioRef.current = null
+        if (isCurrentRun() && !ttsAbortRef.current?.signal.aborted) scheduleAdvance()
       }
       audio.onended = handleEnd
       audio.onerror = handleEnd
       void audio.play().catch(() => {
+        if (!isCurrentRun()) return
         setAudioError('Audio playback was blocked. Click play again to retry.')
         handleEnd()
       })
@@ -133,7 +149,12 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
       // On-demand TTS: prefer narration (short, spoken-word), fall back to display text
       const ttsText = beat.narration || [beat.lemma, beat.text].filter(Boolean).join('. ')
       if (!ttsText) {
-        if (onDone) timerRef.current = setTimeout(onDone, CAPTION_FALLBACK_MS)
+        if (onDone && isCurrentRun()) {
+          timerRef.current = setTimeout(() => {
+            timerRef.current = null
+            if (isCurrentRun()) onDone()
+          }, CAPTION_FALLBACK_MS)
+        }
         return
       }
 
@@ -142,14 +163,19 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
 
       fetchTTS(ttsText, ac.signal, accessToken, byoKey)
         .then(blob => {
-          if (ac.signal.aborted) return
+          if (ac.signal.aborted || !isCurrentRun()) return
           playBlob(blob)
         })
         .catch((err: unknown) => {
-          if (ac.signal.aborted) return
+          if (ac.signal.aborted || !isCurrentRun()) return
           setAudioError(err instanceof Error ? err.message : 'Audio is unavailable for this beat.')
           // TTS fetch failed — show beat for fallback duration before advancing
-          if (onDone) timerRef.current = setTimeout(onDone, CAPTION_FALLBACK_MS)
+          if (onDone) {
+            timerRef.current = setTimeout(() => {
+              timerRef.current = null
+              if (isCurrentRun()) onDone()
+            }, CAPTION_FALLBACK_MS)
+          }
         })
     }
 
@@ -158,16 +184,19 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
       const audio = new Audio(beat.audio_url)
       audioRef.current = audio
       audio.onended = () => {
-        audioRef.current = null
+        if (!isCurrentRun()) return
+        if (audioRef.current === audio) audioRef.current = null
         scheduleAdvance()
       }
       audio.onerror = () => {
-        audioRef.current = null
+        if (!isCurrentRun()) return
+        if (audioRef.current === audio) audioRef.current = null
         // Pre-gen audio failed; fall through to on-demand TTS
         playOnDemandTTS()
       }
       void audio.play().catch(() => {
-        audioRef.current = null
+        if (!isCurrentRun()) return
+        if (audioRef.current === audio) audioRef.current = null
         playOnDemandTTS()
       })
       return
@@ -213,15 +242,20 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
 
   // Initial fly-in to first node with coordinates
   useEffect(() => {
+    let cancelled = false
     const first = beats.find(b => beatPos(b))
     queueMicrotask(() => {
+      if (cancelled) return
       if (first) {
         flyTo(first)
         prevPosRef.current = beatPos(first)
       }
       setCaptionVisible(true)
     })
-    return clearTimers
+    return () => {
+      cancelled = true
+      clearTimers()
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -230,6 +264,7 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
   useEffect(() => {
     if (!isPlaying) return
 
+    let cancelled = false
     clearTimers()
     const beat = beats[currentIdx]
     const currPos = beatPos(beat)
@@ -247,25 +282,32 @@ export function StoryPlayer({ beats, mapHeight = 340 }: Props) {
       if (prevPos) startDotAnim(prevPos, currPos)
       prevPosRef.current = currPos
       queueMicrotask(() => {
+        if (cancelled) return
         flyTo(beat)
         setCaptionVisible(false)
       })
       // After fly animation, show caption and start audio (which drives advancement)
       timerRef.current = setTimeout(() => {
+        if (cancelled) return
         setCaptionVisible(true)
         speakBeat(beat, advance)
       }, FLY_MS)
     } else {
       // No coordinates: show caption immediately and let audio drive advancement
       queueMicrotask(() => {
+        if (cancelled) return
         setCaptionVisible(true)
         speakBeat(beat, advance)
       })
     }
 
-    return clearTimers
+    return () => {
+      cancelled = true
+      clearTimers()
+      stopAudio()
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentIdx, isPlaying])
+  }, [currentIdx, isPlaying, stopAudio])
 
   function handlePlay() {
     clearAudioError()
