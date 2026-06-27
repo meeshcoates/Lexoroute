@@ -7,6 +7,7 @@ import { Map } from 'react-map-gl/maplibre'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { EtymologyNode, GraphNode, GraphResponse } from '../types/etymology'
 import type { FamilyEntry } from '../types/etymology'
+import type { SourceId } from '../api/etymology'
 import { WordTooltip } from './WordTooltip'
 import { LanguageLegend } from './LanguageLegend'
 import { getLangColor } from './languageColors'
@@ -266,6 +267,8 @@ interface Props {
   familyExpanding?: boolean
   panelMode?: SheetMode | null
   graphData?: GraphResponse
+  source?: SourceId
+  onSourceChange?: (s: SourceId) => void
 }
 
 function useIsMobile() {
@@ -289,6 +292,8 @@ export function EtymologyMap({
   familyExpanding = false,
   panelMode = null,
   graphData,
+  source = 'combined',
+  onSourceChange,
 }: Props) {
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const [selectedNodes, setSelectedNodes] = useState<EtymologyNode[] | null>(null)
@@ -707,6 +712,10 @@ export function EtymologyMap({
         </div>
       )}
 
+      {onSourceChange && (
+        <SourceControl source={source} onChange={onSourceChange} />
+      )}
+
       {isMobile && panelMode === 'collapsed' && selectedNodes && (
         <div className="absolute left-3 right-3 bottom-[92px] z-30 max-h-[42dvh] overflow-y-auto rounded-lg border border-[#30403A] bg-[#17211E]/95 backdrop-blur-md shadow-xl">
           <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-[#30403A] bg-[#17211E]/95 px-3 py-2">
@@ -723,7 +732,17 @@ export function EtymologyMap({
             {selectedNodes.map((node, i) => (
               <div key={node.id} className={i > 0 ? 'border-t border-[#30403A] mt-2 pt-2' : ''}>
                 <p className="font-semibold text-[#F1ECE2] text-base leading-snug">{node.lemma}</p>
+                {(node.ipa || node.transliteration) && (
+                  <p className="text-[#9DB8C7] text-xs mt-0.5">
+                    {node.ipa && <span>{node.ipa}</span>}
+                    {node.ipa && node.transliteration && <span className="text-[#5E6B62]"> · </span>}
+                    {node.transliteration && <span className="italic">{node.transliteration}</span>}
+                  </p>
+                )}
                 <p className="text-[#D0A06B] text-xs mt-0.5">{node.language}</p>
+                {node.gloss && (
+                  <p className="text-[#B9C2B8] text-xs mt-0.5 leading-snug">‘{node.gloss}’</p>
+                )}
                 {node.era !== null && <p className="text-[#78867D] text-xs mt-0.5">{eraLabel(node.era)}</p>}
                 {node.historical_note && (
                   <p className="text-[#B9C2B8] text-xs mt-1 leading-relaxed">{node.historical_note}</p>
@@ -735,5 +754,79 @@ export function EtymologyMap({
         </div>
       )}
     </div>
+  )
+}
+
+const DATA_SOURCES: { id: SourceId; label: string; desc: string }[] = [
+  { id: 'combined', label: 'Combined', desc: 'Merges all sources' },
+  { id: 'wikidata', label: 'Wikidata', desc: 'Structured etymology from Wikidata SPARQL' },
+  { id: 'wiktionary', label: 'Wiktionary', desc: 'Historical chains from Wiktionary' },
+  { id: 'wiktextract', label: 'Wiktextract', desc: 'Parsed Wiktionary dump (faster)' },
+]
+
+function SourceControl({ source, onChange }: { source: SourceId; onChange: (s: SourceId) => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    function handle(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handle)
+    return () => document.removeEventListener('mousedown', handle)
+  }, [open])
+
+  const active = DATA_SOURCES.find(s => s.id === source) ?? DATA_SOURCES[0]
+
+  return (
+    <div ref={ref} className="absolute bottom-6 right-3 z-20 flex flex-col items-end gap-2">
+      {open && (
+        <div className="rounded-xl border border-[#30403A] bg-[#0A120F]/92 backdrop-blur-md shadow-xl p-1.5 flex flex-col gap-0.5 min-w-[160px]">
+          {DATA_SOURCES.map(s => (
+            <button
+              key={s.id}
+              onClick={() => { onChange(s.id); setOpen(false) }}
+              title={s.desc}
+              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-left transition-colors w-full
+                ${s.id === source
+                  ? 'bg-[#3BAF95]/15 text-[#3BAF95]'
+                  : 'text-[#B9C2B8] hover:bg-[#1D2925] hover:text-[#F1ECE2]'
+                }`}
+            >
+              {s.id === source && <span className="w-1 h-1 rounded-full bg-[#3BAF95] shrink-0" />}
+              {s.id !== source && <span className="w-1 h-1 shrink-0" />}
+              {s.label}
+            </button>
+          ))}
+          <div className="mt-1 pt-1.5 px-3 border-t border-[#30403A]">
+            <p className="text-[10px] text-[#3d5049] leading-relaxed">
+              Data sources · <a href="https://www.wikidata.org" target="_blank" rel="noreferrer" className="hover:text-[#78867D] transition-colors">Wikidata</a> · <a href="https://en.wiktionary.org" target="_blank" rel="noreferrer" className="hover:text-[#78867D] transition-colors">Wiktionary</a>
+            </p>
+          </div>
+        </div>
+      )}
+
+      <button
+        onClick={() => setOpen(o => !o)}
+        title="Data source"
+        className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 backdrop-blur-md transition-all
+          ${open
+            ? 'border-[#3BAF95]/40 bg-[#0A120F]/90 text-[#3BAF95]'
+            : 'border-[#30403A]/60 bg-[#0A120F]/70 text-[#3d5049] hover:text-[#78867D] hover:border-[#30403A]'
+          }`}
+      >
+        <HamburgerIcon />
+        {open && <span className="text-[10px] font-medium uppercase tracking-wider">{active.label}</span>}
+      </button>
+    </div>
+  )
+}
+
+function HamburgerIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+      <path d="M2 4h10M2 7h10M2 10h10" />
+    </svg>
   )
 }

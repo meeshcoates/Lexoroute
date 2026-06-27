@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider, useMutation, useQueryClient } from '@
 import { SearchBar } from './components/SearchBar'
 import { EtymologyMap } from './components/EtymologyMap'
 import { EtymologyPanel, type SheetMode } from './components/EtymologyPanel'
-import { SourceSelector } from './components/SourceSelector'
 import { ExpansionStatus } from './components/ExpansionStatus'
 import { RecentSearches } from './components/RecentSearches'
 import { SensePicker } from './components/SensePicker'
@@ -203,7 +202,11 @@ function EtymologyApp() {
 
   function handleGenerateStory() {
     if (!searchWord) return
-    if (!user) { navigate('/login'); return }
+    if (!user) {
+      localStorage.setItem('lx_post_login', `/app?word=${encodeURIComponent(searchWord)}`)
+      navigate('/login')
+      return
+    }
     storyMutation.mutate(searchWord)
   }
 
@@ -253,27 +256,18 @@ function EtymologyApp() {
                 className="text-lg sm:text-xl font-semibold text-[#F1ECE2] tracking-tight shrink-0
                   hover:text-[#3BAF95] transition-colors cursor-pointer"
               >
-                Etymology Map
+                Lexoroute
               </button>
               <span className="hidden sm:inline text-[#78867D] text-sm truncate">trace a word through history</span>
             </div>
             <AuthNav />
           </div>
-          {/* Row 2: source selector + search bar */}
-          <div className="flex flex-col gap-2">
-            <SourceSelector
-              value={source}
-              onChange={setSource}
-              onGenerateStory={searchWord ? handleGenerateStory : undefined}
-              generatingStory={storyMutation.isPending}
-            />
-            <SearchBar
-              onSearch={handleSearch}
-              language={language}
-              onLanguageChange={setLanguage}
-              loading={isLoading}
-            />
-          </div>
+          <SearchBar
+            onSearch={handleSearch}
+            language={language}
+            onLanguageChange={setLanguage}
+            loading={isLoading}
+          />
         </div>
       </header>
 
@@ -287,20 +281,34 @@ function EtymologyApp() {
             <p className="text-[#D06F61]">{(storyMutation.error as Error).message}</p>
           )}
           {data && (
-            <div>
-              <p className="text-[#B9C2B8] leading-snug">
-                <span className="text-[#F1ECE2] font-medium">{data.word}</span>
-                {' — '}
-                {data.node_count} form{data.node_count !== 1 ? 's' : ''} across{' '}
-                {resultLanguageCount} language{resultLanguageCount !== 1 ? 's' : ''}
-                <span className="hidden sm:inline"> · rooted in </span>
-                <span className="sm:hidden"> · root </span>
-                <span className="text-[#D0A06B]">{resultRootLanguage}</span>
-              </p>
-              {data.story && (
-                <p className="hidden sm:block text-[#78867D] text-xs mt-0.5 italic">{data.story}</p>
-              )}
-              <SensePicker groups={senseGroups} selected={activeSense} onSelect={setSenseId} />
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[#B9C2B8] leading-snug">
+                  <span className="text-[#F1ECE2] font-medium">{data.word}</span>
+                  {' — '}
+                  {data.node_count} form{data.node_count !== 1 ? 's' : ''} across{' '}
+                  {resultLanguageCount} language{resultLanguageCount !== 1 ? 's' : ''}
+                  <span className="hidden sm:inline"> · rooted in </span>
+                  <span className="sm:hidden"> · root </span>
+                  <span className="text-[#D0A06B]">{resultRootLanguage}</span>
+                </p>
+                {data.story && (
+                  <p className="hidden sm:block text-[#78867D] text-xs mt-0.5 italic">{data.story}</p>
+                )}
+                <SensePicker groups={senseGroups} selected={activeSense} onSelect={setSenseId} />
+              </div>
+              <button
+                onClick={handleGenerateStory}
+                disabled={storyMutation.isPending}
+                className="shrink-0 min-h-8 flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border
+                  transition-colors disabled:opacity-50 disabled:cursor-not-allowed
+                  bg-[#1D1830] border-[#3D2E5A] text-[#A98FD8]
+                  hover:bg-[#251D40] hover:border-[#7C5CBF] enabled:hover:text-[#C8B0F0]"
+              >
+                <span className="text-[11px] leading-none">{storyMutation.isPending ? '…' : '✦'}</span>
+                <span className="hidden sm:inline">{storyMutation.isPending ? 'Generating…' : 'Generate Story'}</span>
+                <span className="sm:hidden">{storyMutation.isPending ? '…' : 'Story'}</span>
+              </button>
             </div>
           )}
         </div>
@@ -325,6 +333,8 @@ function EtymologyApp() {
             familyExpanding={familyExpanding}
             panelMode={data ? sheetMode : null}
             graphData={graphData}
+            source={source}
+            onSourceChange={setSource}
           />
           <EmptyState loading={isLoading} searched={!!searchWord} />
         </div>
@@ -445,7 +455,7 @@ function graphRootLanguage(graph: GraphResponse): string {
 function LoginRoute() {
   const { user, loading } = useAuth()
   if (loading) return <RouteLoading />
-  if (user) return <Navigate to="/me" replace />
+  if (user) return <Navigate to="/app" replace />
   return (
     <RoutedPage>
       <LoginPanel />
@@ -464,11 +474,26 @@ function LandingRoute() {
   )
 }
 
-function AppRoutes() {
-  useAuthInit()
+function PostLoginRedirect() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
 
+  useEffect(() => {
+    if (!user) return
+    const dest = localStorage.getItem('lx_post_login')
+    if (!dest) return
+    localStorage.removeItem('lx_post_login')
+    navigate(dest, { replace: true })
+  }, [user, navigate])
+
+  return null
+}
+
+function RouterContent() {
+  useAuthInit()
   return (
-    <BrowserRouter>
+    <>
+      <PostLoginRedirect />
       <Routes>
         <Route path="/" element={<LandingRoute />} />
         <Route path="/app" element={<EtymologyApp />} />
@@ -501,6 +526,14 @@ function AppRoutes() {
         />
         <Route path="*" element={<Navigate to="/app" replace />} />
       </Routes>
+    </>
+  )
+}
+
+function AppRoutes() {
+  return (
+    <BrowserRouter>
+      <RouterContent />
     </BrowserRouter>
   )
 }
