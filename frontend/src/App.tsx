@@ -2,7 +2,7 @@ import { useEffect, useRef, useMemo, useState, type ReactNode } from 'react'
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useMutation, useQueryClient } from '@tanstack/react-query'
 import { SearchBar } from './components/SearchBar'
-import { EtymologyMap } from './components/EtymologyMap'
+import { EtymologyMap, SourceControl } from './components/EtymologyMap'
 import { EtymologyPanel, type SheetMode } from './components/EtymologyPanel'
 import { ExpansionStatus } from './components/ExpansionStatus'
 import { RecentSearches } from './components/RecentSearches'
@@ -345,12 +345,13 @@ function EtymologyApp() {
             familyExpanding={familyExpanding}
             panelMode={data ? sheetMode : null}
             graphData={graphData}
-            source={source}
-            onSourceChange={setSource}
           />
           <EmptyState loading={isLoading} searched={!!searchWord} />
         </div>
-        <RecentSearches key={data ? 'result' : 'home'} onSelect={handleRecentSelect} hasResult={!!data} />
+        <div className="absolute top-3 left-3 z-[15] flex items-center gap-1.5">
+          <RecentSearches key={data ? 'result' : 'home'} onSelect={handleRecentSelect} hasResult={!!data} />
+          <SourceControl source={source} onChange={setSource} />
+        </div>
         {data && (
           <EtymologyPanel
             root={data.root}

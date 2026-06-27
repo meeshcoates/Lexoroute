@@ -267,8 +267,6 @@ interface Props {
   familyExpanding?: boolean
   panelMode?: SheetMode | null
   graphData?: GraphResponse
-  source?: SourceId
-  onSourceChange?: (s: SourceId) => void
 }
 
 function useIsMobile() {
@@ -292,8 +290,6 @@ export function EtymologyMap({
   familyExpanding = false,
   panelMode = null,
   graphData,
-  source = 'combined',
-  onSourceChange,
 }: Props) {
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const [selectedNodes, setSelectedNodes] = useState<EtymologyNode[] | null>(null)
@@ -712,10 +708,6 @@ export function EtymologyMap({
         </div>
       )}
 
-      {onSourceChange && (
-        <SourceControl source={source} onChange={onSourceChange} />
-      )}
-
       {isMobile && panelMode === 'collapsed' && selectedNodes && (
         <div className="absolute left-3 right-3 bottom-[92px] z-30 max-h-[42dvh] overflow-y-auto rounded-lg border border-[#30403A] bg-[#17211E]/95 backdrop-blur-md shadow-xl">
           <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-[#30403A] bg-[#17211E]/95 px-3 py-2">
@@ -758,13 +750,13 @@ export function EtymologyMap({
 }
 
 const DATA_SOURCES: { id: SourceId; label: string; desc: string }[] = [
-  { id: 'combined', label: 'Combined', desc: 'Merges all sources' },
-  { id: 'wikidata', label: 'Wikidata', desc: 'Structured etymology from Wikidata SPARQL' },
-  { id: 'wiktionary', label: 'Wiktionary', desc: 'Historical chains from Wiktionary' },
-  { id: 'wiktextract', label: 'Wiktextract', desc: 'Parsed Wiktionary dump (faster)' },
+  { id: 'combined', label: 'All sources', desc: 'Merges Wikidata + Wiktionary for the most complete picture' },
+  { id: 'wikidata', label: 'Wikidata only', desc: 'Structured etymology from Wikidata SPARQL' },
+  { id: 'wiktionary', label: 'Wiktionary only', desc: 'Historical chains from Wiktionary' },
+  { id: 'wiktextract', label: 'Wiktextract', desc: 'Parsed Wiktionary dump (faster, less complete)' },
 ]
 
-function SourceControl({ source, onChange }: { source: SourceId; onChange: (s: SourceId) => void }) {
+export function SourceControl({ source, onChange }: { source: SourceId; onChange: (s: SourceId) => void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -780,9 +772,22 @@ function SourceControl({ source, onChange }: { source: SourceId; onChange: (s: S
   const active = DATA_SOURCES.find(s => s.id === source) ?? DATA_SOURCES[0]
 
   return (
-    <div ref={ref} className="absolute bottom-6 right-3 z-20 flex flex-col items-end gap-2">
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen(o => !o)}
+        title="Data source"
+        className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 backdrop-blur-md transition-all
+          ${open
+            ? 'border-[#3BAF95]/40 bg-[#0A120F]/90 text-[#3BAF95]'
+            : 'border-[#30403A]/60 bg-[#0A120F]/70 text-[#3d5049] hover:text-[#78867D] hover:border-[#30403A]'
+          }`}
+      >
+        <HamburgerIcon />
+        <span className="text-[10px] font-medium uppercase tracking-wider">{active.label}</span>
+      </button>
+
       {open && (
-        <div className="rounded-xl border border-[#30403A] bg-[#0A120F]/92 backdrop-blur-md shadow-xl p-1.5 flex flex-col gap-0.5 min-w-[160px]">
+        <div className="absolute top-full left-0 mt-2 rounded-xl border border-[#30403A] bg-[#0A120F]/92 backdrop-blur-md shadow-xl p-1.5 flex flex-col gap-0.5 min-w-[160px] z-20">
           {DATA_SOURCES.map(s => (
             <button
               key={s.id}
@@ -806,19 +811,6 @@ function SourceControl({ source, onChange }: { source: SourceId; onChange: (s: S
           </div>
         </div>
       )}
-
-      <button
-        onClick={() => setOpen(o => !o)}
-        title="Data source"
-        className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 backdrop-blur-md transition-all
-          ${open
-            ? 'border-[#3BAF95]/40 bg-[#0A120F]/90 text-[#3BAF95]'
-            : 'border-[#30403A]/60 bg-[#0A120F]/70 text-[#3d5049] hover:text-[#78867D] hover:border-[#30403A]'
-          }`}
-      >
-        <HamburgerIcon />
-        {open && <span className="text-[10px] font-medium uppercase tracking-wider">{active.label}</span>}
-      </button>
     </div>
   )
 }

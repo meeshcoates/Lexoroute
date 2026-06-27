@@ -32,7 +32,7 @@ export function RecentSearches({ onSelect, hasResult }: Props) {
   if (searches.length === 0) return null
 
   return (
-    <div className="absolute top-3 left-3 z-[15] flex flex-col items-start gap-2 max-w-[calc(100vw-1.5rem)]">
+    <div className="relative">
       <button
         type="button"
         onClick={() => setOpen(v => !v)}
@@ -51,8 +51,8 @@ export function RecentSearches({ onSelect, hasResult }: Props) {
       </button>
 
       {open && (
-        <div className="pointer-events-auto w-[min(280px,calc(100vw-1.5rem))] rounded-xl border border-[#30403A]
-          bg-[#0A120F]/90 backdrop-blur p-3 shadow-xl shadow-black/30">
+        <div className="pointer-events-auto absolute top-full left-0 mt-2 w-[min(280px,calc(100vw-1.5rem))] rounded-xl border border-[#30403A]
+          bg-[#0A120F]/90 backdrop-blur p-3 shadow-xl shadow-black/30 z-20">
           <div className="no-scrollbar flex flex-wrap gap-2 max-h-[46dvh] overflow-y-auto">
             {searches.map(s => (
               <button
