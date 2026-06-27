@@ -5,7 +5,7 @@ FROM --platform=linux/amd64 node:24-alpine AS frontend-build
 WORKDIR /frontend
 
 COPY frontend/package*.json ./
-RUN npm ci
+RUN npm install
 
 COPY frontend/ ./
 RUN npm run build
