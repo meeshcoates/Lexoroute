@@ -85,4 +85,7 @@ LANGUAGE_COORDS: dict[str, LanguageInfo] = {
     "Q10179":  LanguageInfo("Zulu", -29.6, 30.9, 1700),
     "Q7850":   LanguageInfo("Chinese", 39.9, 116.4, 1000),
     "Q9176":   LanguageInfo("Korean", 37.6, 127.0, 1400),
+    # Mesoamerican
+    "Q13300":  LanguageInfo("Nahuatl", 19.4, -99.1, 500),
+    "Q559242": LanguageInfo("Classical Nahuatl", 19.4, -99.1, 1300),
 }

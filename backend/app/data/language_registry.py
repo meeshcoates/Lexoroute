@@ -104,6 +104,9 @@ LANGUAGE_REGISTRY: dict[str, LanguageEntry] = {
     "xcl":     LanguageEntry("Classical Armenian",  qid="Q181074",    lat=40.1,  lng=44.5,  era=400),
     # Historical — other
     "ota":     LanguageEntry("Ottoman Turkish",     qid="Q256",       lat=39.9,  lng=32.8,  era=1300),
+    # Mesoamerican
+    "nci":     LanguageEntry("Classical Nahuatl",   qid="Q559242",    lat=19.4,  lng=-99.1, era=1300),
+    "nah":     LanguageEntry("Nahuatl",             qid="Q13300",     lat=19.4,  lng=-99.1, era=500),
 }
 
 # Reverse map: Wikidata QID → BCP-47 lang code, or None for ambiguous QIDs.
