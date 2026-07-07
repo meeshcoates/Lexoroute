@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { create } from 'zustand'
-import { supabase } from '../lib/supabase'
+import { supabase, supabaseConfigured } from '../lib/supabase'
 
 interface AuthState {
   user: User | null
@@ -20,7 +20,7 @@ interface AuthState {
 export const useAuth = create<AuthState>((set) => ({
   user: null,
   session: null,
-  loading: true,
+  loading: supabaseConfigured,
   byo_key: null,
 
   setByoKey: (key) => set({ byo_key: key }),
@@ -59,6 +59,8 @@ export function useAuthInit() {
   const _setSession = useAuth((s) => s._setSession)
 
   useEffect(() => {
+    if (!supabaseConfigured) return
+
     supabase.auth.getSession().then(({ data }) => _setSession(data.session))
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {

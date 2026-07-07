@@ -7,5 +7,12 @@ if (!supabaseUrl || !supabasePublicKey) {
   console.warn('Supabase env vars not set — auth features unavailable.')
 }
 
+export const supabaseConfigured = !!(supabaseUrl && supabasePublicKey)
+
 // Used for auth only — not for direct DB access.
-export const supabase = createClient(supabaseUrl ?? '', supabasePublicKey ?? '')
+// Placeholder values prevent createClient from throwing when auth is unconfigured.
+// All auth calls are gated on supabaseConfigured so no real requests are made.
+export const supabase = createClient(
+  supabaseUrl || 'https://placeholder.supabase.co',
+  supabasePublicKey || 'placeholder-key',
+)
